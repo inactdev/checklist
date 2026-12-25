@@ -1,5 +1,5 @@
 // The saved data and the rules for it. A backup file has the same shape:
-// { version: 1, lists: [{ id, name, items: [{ id, text, done }] }] }
+// { version: 1, lists: [{ id, name, items: [{ text, done }] }] }
 
 // Every page under inactdev.github.io shares one storage area, so the name matters.
 const KEY = 'checklist';
@@ -15,7 +15,7 @@ export function parse(text) {
         isText(list?.id) &&
         isText(list.name) &&
         Array.isArray(list.items) &&
-        list.items.every((item) => isText(item?.id) && isText(item.text) && typeof item.done === 'boolean'),
+        list.items.every((item) => isText(item?.text) && typeof item.done === 'boolean'),
     );
   if (!valid) throw new Error('Not a Checklist backup');
   return data;

@@ -97,6 +97,24 @@ test('renames, reorders and deletes items', async ({ page, app }) => {
   await expect(names(page)).toHaveText(['Wool socks', 'Passport']);
 });
 
+test('an erased name goes back to the old one', async ({ page, app }) => {
+  // One Backspace at a time, as on a phone keyboard.
+  const erase = async (name) => {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const input = page.getByRole('textbox', { name: `Name of ${name}` });
+    await input.press('End');
+    for (const _ of name) await input.press('Backspace');
+    await expect(input).toHaveValue('');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.reload();
+    await expect(names(page)).toHaveText([name]);
+  };
+  await makeList(page, 'Packing', ['Socks']);
+  await erase('Socks');
+  await toLists(page);
+  await erase('Packing');
+});
+
 test('renames and reorders lists, and asks before deleting one', async ({ page, app }) => {
   await makeList(page, 'Packing', ['Passport']);
   await toLists(page);
@@ -167,6 +185,7 @@ test('saves a backup file and restores from it', async ({ page, app }) => {
   await page.getByLabel('Restore from a backup file').setInputFiles(file);
   await expect(page.getByRole('status')).toHaveText('Restored 1 list.');
 
+  await page.reload(); // what was restored has to still be there
   await toLists(page);
   await page.getByRole('link', { name: 'Packing' }).click();
   await expect(box(page, 'Passport')).toBeChecked();
@@ -183,6 +202,7 @@ test('leaves the lists alone for a wrong file or a cancelled restore', async ({ 
       .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(content) });
 
   for (const wrong of ['hello', '{"version":1,"lists":[{"name":"half a list"}]}']) {
+    await page.reload(); // so no message is left over from the file before
     await restore(wrong);
     await expect(page.getByRole('status')).toHaveText('That file is not a Checklist backup. Nothing changed.');
   }
@@ -190,6 +210,7 @@ test('leaves the lists alone for a wrong file or a cancelled restore', async ({ 
   const asked = page.waitForEvent('dialog');
   await restore('{"version":1,"lists":[]}');
   await (await asked).dismiss();
+  await expect(page.getByRole('status')).toHaveText('');
   await toLists(page);
   await expect(names(page)).toHaveText(['Packing']);
 });

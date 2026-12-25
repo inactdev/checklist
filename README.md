@@ -28,6 +28,7 @@ unticked again.
 Plain HTML, CSS and JavaScript with no build step. The app is the `app/` folder.
 
     npm install
+    npx playwright install --with-deps chromium webkit   # once: the test browsers
     npm start     # serves the app at http://localhost:8080/checklist/
     npm test      # runs the tests in iPhone size
 

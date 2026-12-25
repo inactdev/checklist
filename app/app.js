@@ -37,8 +37,7 @@ function editRow(entry, index, array, field, confirmDelete) {
   const name = entry[field];
   const input = element('input', { value: name, maxLength: 200, ariaLabel: `Name of ${name}` });
   input.addEventListener('input', () => {
-    if (!input.value.trim()) return;
-    entry[field] = input.value.trim();
+    entry[field] = input.value.trim() || name; // an emptied box keeps the old name
     save(data);
   });
   const button = (text, label, onclick, disabled = false) =>
@@ -117,7 +116,7 @@ $('add').addEventListener('submit', (event) => {
   const { name, list } = screen();
   $('add-input').value = '';
   if (name === 'list') {
-    list.items.push({ id: newId(), text, done: false });
+    list.items.push({ text, done: false });
     commit();
   } else {
     const id = newId();
@@ -163,6 +162,7 @@ $('restore').addEventListener('change', async () => {
   const [file] = $('restore').files;
   $('restore').value = ''; // so the same file can be picked again
   if (!file) return;
+  $('message').textContent = '';
   let backup;
   try {
     backup = parse(await file.text());
