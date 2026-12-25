@@ -1,0 +1,247 @@
+import { test as base, expect } from '@playwright/test';
+import { readFile, readdir } from 'node:fs/promises';
+import { start } from './server.js';
+
+// Each test gets its own copy of the app, which it can stop or update.
+const test = base.extend({
+  app: async ({ page }, use) => {
+    const app = await start();
+    await page.goto(app.url);
+    await use(app);
+    await app.stop();
+  },
+});
+
+const names = (page) => page.locator('#rows .name');
+const box = (page, item) => page.getByRole('checkbox', { name: item });
+
+async function add(page, text) {
+  await page.locator('#add-input').fill(text);
+  await page.getByRole('button', { name: 'Add' }).click();
+}
+
+async function makeList(page, name, items) {
+  await add(page, name);
+  await expect(page.getByRole('heading', { name })).toBeVisible();
+  for (const item of items) await add(page, item);
+  await expect(names(page)).toHaveText(items);
+}
+
+async function toLists(page) {
+  await page.getByRole('link', { name: 'Lists' }).click();
+  await expect(page.getByRole('heading', { name: 'Lists', exact: true })).toBeVisible();
+}
+
+// Waits until the app's files are saved on the "phone".
+const savedForOffline = (page) =>
+  page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve));
+    }
+  });
+
+test('makes lists, ticks items and shows progress, and remembers it all', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport', 'Charger', 'Socks']);
+  await box(page, 'Passport').check();
+  await box(page, 'Charger').check();
+  await expect(page.locator('#progress')).toHaveText('2 of 3');
+  await toLists(page);
+  await makeList(page, 'Shopping', []);
+  await toLists(page);
+
+  await page.reload();
+  await expect(page.locator('#rows li')).toHaveText(['Packing2 of 3', 'ShoppingNo items']);
+  await page.getByRole('link', { name: 'Packing' }).click();
+  await expect(box(page, 'Passport')).toBeChecked();
+  await expect(box(page, 'Socks')).not.toBeChecked();
+});
+
+test('ignores blank names', async ({ page, app }) => {
+  await add(page, '   ');
+  await expect(page.locator('#rows li')).toHaveCount(0);
+  await makeList(page, 'Packing', []);
+  await add(page, '   ');
+  await expect(page.locator('#rows li')).toHaveCount(0);
+});
+
+test('Reset asks first, then unticks everything', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport', 'Charger']);
+  const reset = page.getByRole('button', { name: 'Reset' });
+  await expect(reset).toBeDisabled();
+  await box(page, 'Passport').check();
+
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await reset.click();
+  await expect(box(page, 'Passport')).toBeChecked();
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await reset.click();
+  await expect(box(page, 'Passport')).not.toBeChecked();
+  await page.reload();
+  await expect(page.locator('#progress')).toHaveText('0 of 2');
+});
+
+test('renames, reorders and deletes items', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport', 'Charger', 'Socks']);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('textbox', { name: 'Name of Socks' }).fill('Wool socks');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Move up Wool socks' }).click();
+  await page.getByRole('button', { name: 'Move down Passport' }).click();
+  await page.getByRole('button', { name: 'Delete Charger' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(names(page)).toHaveText(['Wool socks', 'Passport']);
+  await page.reload();
+  await expect(names(page)).toHaveText(['Wool socks', 'Passport']);
+});
+
+test('renames and reorders lists, and asks before deleting one', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  await toLists(page);
+  await makeList(page, 'Shopping', []);
+  await toLists(page);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('textbox', { name: 'Name of Shopping' }).fill('Groceries');
+  await page.getByRole('button', { name: 'Move down Packing' }).click();
+
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('button', { name: 'Delete Packing' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name of Packing' })).toBeVisible();
+  await page.reload();
+  await expect(names(page)).toHaveText(['Groceries', 'Packing']);
+
+  await page.getByRole('button', { name: 'Edit' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Delete Packing' }).click();
+  await page.reload();
+  await expect(names(page)).toHaveText(['Groceries']);
+});
+
+test('opens and works with no server to reach', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  await savedForOffline(page);
+  await app.stop();
+
+  await page.goto(app.url);
+  await page.getByRole('link', { name: 'Packing' }).click();
+  await box(page, 'Passport').check();
+  await page.reload();
+  await expect(box(page, 'Passport')).toBeChecked();
+});
+
+test('picks up a newly published version and keeps the lists', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  await toLists(page);
+  await savedForOffline(page);
+
+  app.release.version = 'next';
+  app.release.edit = (name, body) =>
+    name === 'index.html' ? body.toString().replace('>Add<', '>Add it<') : body;
+
+  // The first opening after publishing fetches the new files; a later one shows them.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Add it' })).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  await expect(names(page)).toHaveText(['Packing']);
+  expect(await page.evaluate(() => caches.keys())).toEqual(['checklist-next']);
+});
+
+test('saves a backup file and restores from it', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport', 'Charger']);
+  await box(page, 'Passport').check();
+  await toLists(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save a backup file' }).click();
+  const file = await (await download).path();
+  expect(JSON.parse(await readFile(file, 'utf8')).lists[0].name).toBe('Packing');
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByLabel('Restore from a backup file').setInputFiles(file);
+  await expect(page.getByRole('status')).toHaveText('Restored 1 list.');
+
+  await toLists(page);
+  await page.getByRole('link', { name: 'Packing' }).click();
+  await expect(box(page, 'Passport')).toBeChecked();
+  await expect(box(page, 'Charger')).not.toBeChecked();
+});
+
+test('leaves the lists alone for a wrong file or a cancelled restore', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  await toLists(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const restore = (content) =>
+    page
+      .getByLabel('Restore from a backup file')
+      .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(content) });
+
+  for (const wrong of ['hello', '{"version":1,"lists":[{"name":"half a list"}]}']) {
+    await restore(wrong);
+    await expect(page.getByRole('status')).toHaveText('That file is not a Checklist backup. Nothing changed.');
+  }
+
+  const asked = page.waitForEvent('dialog');
+  await restore('{"version":1,"lists":[]}');
+  await (await asked).dismiss();
+  await toLists(page);
+  await expect(names(page)).toHaveText(['Packing']);
+});
+
+test('on a phone with a share sheet, hands the backup to it', async ({ page, app }) => {
+  await page.evaluate(() => {
+    window.shared = [];
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }) => {
+      window.shared.push(await files[0].text());
+      // The second time, act as if the share sheet was closed without saving.
+      if (window.shared.length > 1) throw new DOMException('closed', 'AbortError');
+    };
+  });
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await makeList(page, 'Packing', []);
+  await toLists(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const save = page.getByRole('button', { name: 'Save a backup file' });
+  await save.click();
+  await save.click();
+
+  await expect.poll(() => page.evaluate(() => window.shared.length)).toBe(2);
+  expect(await page.evaluate(() => JSON.parse(window.shared[0]).lists[0].name)).toBe('Packing');
+  await page.waitForTimeout(500);
+  expect(downloads).toBe(0);
+});
+
+test('never overwrites saved data it cannot read', async ({ page, app }) => {
+  await page.evaluate(() => localStorage.setItem('checklist', 'damaged'));
+  await page.reload();
+  await page.locator('#add-input').fill('Packing');
+  await page.getByRole('button', { name: 'Add' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('checklist'))).toBe('damaged');
+});
+
+test('has what iPhone needs for the Home Screen', async ({ page, app }) => {
+  const icon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  expect((await page.request.get(new URL(icon, app.url).href)).ok()).toBe(true);
+  const manifest = await (await page.request.get(new URL('manifest.webmanifest', app.url).href)).json();
+  expect(manifest.display).toBe('standalone');
+  for (const { src } of manifest.icons) {
+    expect((await page.request.get(new URL(src, app.url).href)).ok()).toBe(true);
+  }
+});
+
+test('saves every app file for offline use', async ({ app }) => {
+  const root = new URL('../app/', import.meta.url);
+  const files = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${entry.parentPath}/${entry.name}`.slice(root.pathname.length).replace(/^\//, ''));
+  const worker = await readFile(new URL('sw.js', root), 'utf8');
+  for (const file of files.filter((f) => f !== 'sw.js')) expect(worker).toContain(`'${file}'`);
+});
