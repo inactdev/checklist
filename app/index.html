@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Checklist">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Checklist</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <nav>
+      <a id="back" href="#/">‹ Lists</a>
+      <a id="settings-link" href="#/settings">Settings</a>
+      <button id="edit" type="button">Edit</button>
+    </nav>
+    <h1 id="title"></h1>
+    <p id="progress"></p>
+  </header>
+
+  <main>
+    <ul id="rows"></ul>
+    <p id="empty"></p>
+
+    <form id="add">
+      <input id="add-input" autocomplete="off" enterkeyhint="done" maxlength="200">
+      <button>Add</button>
+    </form>
+
+    <button id="reset" type="button">Reset</button>
+
+    <section id="settings">
+      <p>Your lists are stored only on this phone. Save a backup file now and then, and keep it somewhere safe.</p>
+      <button id="save" type="button">Save a backup file</button>
+      <label class="button">Restore from a backup file
+        <input id="restore" type="file" accept=".json,application/json">
+      </label>
+      <p id="message" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

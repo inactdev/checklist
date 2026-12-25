@@ -1,0 +1,12 @@
+{
+  "name": "checklist",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tests/server.js",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
