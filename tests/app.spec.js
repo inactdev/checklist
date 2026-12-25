@@ -42,9 +42,15 @@ const savedForOffline = (page) =>
   });
 
 test('makes lists, ticks items and shows progress, and remembers it all', async ({ page, app }) => {
+  // Reload after each kind of change: a later change saves everything, which
+  // would hide an earlier one that was not saved.
   await makeList(page, 'Packing', ['Passport', 'Charger', 'Socks']);
+  await page.reload();
+  await expect(names(page)).toHaveText(['Passport', 'Charger', 'Socks']);
   await box(page, 'Passport').check();
   await box(page, 'Charger').check();
+  await expect(page.locator('#progress')).toHaveText('2 of 3');
+  await page.reload();
   await expect(page.locator('#progress')).toHaveText('2 of 3');
   await toLists(page);
   await makeList(page, 'Shopping', []);
@@ -87,9 +93,14 @@ test('renames, reorders and deletes items', async ({ page, app }) => {
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('textbox', { name: 'Name of Socks' }).fill('Wool socks');
   await page.getByRole('button', { name: 'Done' }).click();
+  await page.reload();
+  await expect(names(page)).toHaveText(['Passport', 'Charger', 'Wool socks']);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('button', { name: 'Move up Wool socks' }).click();
   await page.getByRole('button', { name: 'Move down Passport' }).click();
+  await page.reload();
+  await expect(names(page)).toHaveText(['Wool socks', 'Passport', 'Charger']);
+  await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('button', { name: 'Delete Charger' }).click();
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(names(page)).toHaveText(['Wool socks', 'Passport']);
@@ -122,6 +133,9 @@ test('renames and reorders lists, and asks before deleting one', async ({ page, 
   await toLists(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('textbox', { name: 'Name of Shopping' }).fill('Groceries');
+  await page.reload();
+  await expect(names(page)).toHaveText(['Packing', 'Groceries']);
+  await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('button', { name: 'Move down Packing' }).click();
 
   page.once('dialog', (dialog) => dialog.dismiss());
