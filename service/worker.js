@@ -11,7 +11,6 @@ import {
 import { merge, valid } from '../app/merge.js';
 import * as challenges from './challenges.js';
 
-const MINUTE = 60_000;
 const MAX_BODY = 1_000_000; // far more than lists typed by hand
 // A random password this long, such as 1Password makes, cannot be guessed. So
 // wrong tries are not limited: a limit would let any stranger block the person

@@ -347,6 +347,31 @@ test('is not signed in until the lists arrive, and keeps what is ticked meanwhil
   await expect(box(other, 'Corn')).toBeChecked();
 });
 
+test('a sign-out after a half-finished sign-in passes on no deletions', async ({ world }) => {
+  const { phone: other, laptop: phone } = await pair(world, ['Corn', 'Soap']);
+  const signOut = async () => {
+    await phone.goto(`${world.url}#/settings`);
+    phone.once('dialog', (dialog) => dialog.accept());
+    await phone.getByRole('button', { name: 'Sign out of sync' }).click();
+  };
+  await signOut();
+  await open(phone, world.url, 'Costco');
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  await phone.getByRole('button', { name: 'Delete Soap' }).click();
+  // The passkey gets through, the lists do not, and the person gives up.
+  await phone.route(`${world.address}/lists`, (route) => route.abort());
+  await phone.goto(`${world.url}#/settings`);
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('Nothing is synced yet');
+  await signOut();
+
+  await phone.unroute(`${world.address}/lists`);
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('Synced at');
+  await open(other, world.url, 'Costco');
+  await expect(names(other)).toHaveText(['Corn', 'Soap']);
+});
+
 test('lets nothing be changed while it is signing in', async ({ world }) => {
   const phone = await world.device();
   let answer;
@@ -355,7 +380,9 @@ test('lets nothing be changed while it is signing in', async ({ world }) => {
     await held;
     await route.continue();
   });
+  const asked = phone.waitForRequest(`${world.address}/lists`);
   await createPasskey(phone, world.url);
+  await asked;
   await expect(state(phone)).toHaveText('Signing in…');
   await expect(phone.getByRole('link', { name: 'Lists' }).click({ timeout: 1000 })).rejects.toThrow();
   await expect(phone.getByRole('heading', { name: 'Settings' })).toBeVisible();
@@ -363,6 +390,61 @@ test('lets nothing be changed while it is signing in', async ({ world }) => {
   await expect(state(phone)).toContainText('Synced at');
   await phone.getByRole('link', { name: 'Lists' }).click();
   await expect(phone.getByRole('heading', { name: 'Lists', exact: true })).toBeVisible();
+});
+
+test('the lists can still be used while the passkey screen has not answered', async ({ world }) => {
+  const phone = await world.device();
+  await makeList(phone, world.url, 'Costco', ['Corn']);
+  await phone.evaluate(() => (navigator.credentials.create = () => new Promise(() => {})));
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toHaveText('Signing in…');
+  // By its links, since loading the page again would clear a lock.
+  await phone.getByRole('link', { name: 'Lists' }).click({ timeout: 2000 });
+  await phone.getByRole('link', { name: 'Costco' }).click();
+  await box(phone, 'Corn').check();
+  await expect(box(phone, 'Corn')).toBeChecked();
+});
+
+test('lists saved before times were kept undo nothing at the first sign-in', async ({ world }) => {
+  // As the app before syncing saved them: no times, and the order as written.
+  const saved = (...lists) =>
+    JSON.stringify({
+      version: 1,
+      lists: lists.map(([id, name, ...items]) => ({
+        id,
+        name,
+        items: items.map((text) => ({ text: text.replace('✓', ''), done: text.startsWith('✓') })),
+      })),
+    });
+  const phone = await world.device();
+  await phone.evaluate(
+    (data) => localStorage.setItem('checklist', data),
+    saved(['a', 'Costco', 'Corn', '✓Soap'], ['b', 'Packing']),
+  );
+  await phone.reload();
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toContainText('Synced at');
+
+  // An older backup: another name, other ticks, and both orders the other way.
+  const laptop = await world.device();
+  await laptop.goto(`${world.url}#/settings`);
+  laptop.once('dialog', (dialog) => dialog.accept());
+  await laptop.getByLabel('Restore from a backup file').setInputFiles({
+    name: 'backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(saved(['b', 'Packing'], ['a', 'Groceries', 'Soap', '✓Corn'])),
+  });
+  await signIn(laptop, world.url, phone);
+
+  await comeBack(phone);
+  for (const page of [phone, laptop]) {
+    await page.goto(world.url);
+    await expect(names(page)).toHaveText(['Costco', 'Packing']);
+    await open(page, world.url, 'Costco');
+    await expect(names(page)).toHaveText(['Corn', 'Soap']);
+    await expect(box(page, 'Corn')).not.toBeChecked();
+    await expect(box(page, 'Soap')).toBeChecked();
+  }
 });
 
 test('a second tab open during the first sign-in does not double a list', async ({ world }) => {

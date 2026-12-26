@@ -182,8 +182,9 @@ function renderSync() {
   $('sync').hidden = !sync.offered;
   $('sync-out').hidden = tokened;
   $('sync-signout').hidden = !tokened;
-  // Nothing can be changed during the seconds it takes to sign in.
-  document.body.inert = signingIn;
+  // Nothing can be changed while the lists are being fetched. The passkey screen
+  // before that may never answer, so the app stays usable behind it.
+  document.body.inert = signingIn && sync.waiting();
   $('sync-signin').disabled = $('sync-form').querySelector('button').disabled = signingIn;
   $('sync-state').textContent = signingIn ? 'Signing in…' : syncProblem || sync.status();
   // Being signed out without asking to be is worth saying on the first screen too.

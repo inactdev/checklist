@@ -196,6 +196,14 @@ export function combine(theirs) {
   return changed;
 }
 
+// A value with no time on it may be older than anything, since lists saved
+// before times were kept have none. So the service's stands.
+function defer(mine, theirs) {
+  for (const field of ['name', 'text', 'done', 'pos']) {
+    if (field in mine && !mine.at?.[field]) mine[field] = theirs[field];
+  }
+}
+
 // For a device's first sync after signing in. What was ticked, renamed or added
 // here is kept, and for the same item the later change wins. A deletion is passed
 // on only if it was made before `until`, when this device last stopped syncing:
@@ -213,10 +221,15 @@ export function join(theirs, until = 0) {
       [other] = free.splice(i, 1);
       Object.assign(list, { ...other, items: list.items });
     }
+    defer(list, other);
     const spare = other.items.filter((item) => !known.has(item.id));
     // The same for an item: the one the service has stands for both.
     list.items = list.items.filter((item) => {
-      if (other.items.some((there) => there.id === item.id)) return true;
+      const twin = other.items.find((there) => there.id === item.id);
+      if (twin) {
+        defer(item, twin);
+        return true;
+      }
       const i = spare.findIndex((there) => same(there.text, item.text));
       if (i >= 0) spare.splice(i, 1);
       return i < 0;
