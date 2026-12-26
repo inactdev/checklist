@@ -192,7 +192,30 @@ button:disabled {
   color: #fff;
 }
 
+#preview h2 {
+  margin: 1rem 0 0;
+  font-size: 1.25rem;
+}
+
+#preview li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0.25rem 0.5rem 0.25rem 1rem;
+}
+
+#preview li button {
+  flex: none;
+}
+
+#preview-add {
+  background: var(--accent);
+  color: #fff;
+}
+
 #reset,
+#preview > button,
 #settings button,
 .button {
   display: flex;

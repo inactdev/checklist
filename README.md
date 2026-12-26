@@ -6,6 +6,13 @@ For example: make a list called "Packing" with Passport, Charger and Socks. Tick
 them off as you pack. Before the next trip, tap **Reset** and they are all
 unticked again.
 
+## Add several things at once
+
+Open a list, tap the box, tap the microphone on your keyboard and say "socks and
+charger and passport". Tap **Add**. The app splits at "and" and at commas, and
+shows you the three items before it adds them. If it split something that
+belongs together, such as "mac and cheese", tap **Join** next to the second half.
+
 ## Put it on your iPhone
 
 1. Open <https://inactdev.github.io/checklist/> in Safari.
@@ -31,6 +38,9 @@ Plain HTML, CSS and JavaScript with no build step. The app is the `app/` folder.
     npx playwright install --with-deps chromium webkit   # once: the test browsers
     npm start     # serves the app at http://localhost:8080/checklist/
     npm test      # runs the tests in iPhone size
+
+Only `app/store.js` can change the lists, and it saves every change itself. Add
+new kinds of change there.
 
 A change merged into `master` is tested on GitHub and then published to GitHub
 Pages. If you add a file to `app/`, add it to the list in `app/sw.js` so it works
