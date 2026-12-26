@@ -170,7 +170,7 @@ test('picks up a newly published version and keeps the lists', async ({ page, ap
 
   app.release.version = 'next';
   app.release.edit = (name, body) =>
-    name === 'index.html' ? body.toString().replace('>Add<', '>Add it<') : body;
+    name === 'index.html' ? body.toString().replaceAll('>Add<', '>Add it<') : body;
 
   // The first opening after publishing fetches the new files; a later one shows them.
   await expect(async () => {
@@ -262,78 +262,10 @@ test('never overwrites saved data it cannot read', async ({ page, app }) => {
   expect(await page.evaluate(() => localStorage.getItem('checklist'))).toBe('damaged');
 });
 
-const preview = (page) => page.locator('#preview-items .name');
 const saved = (page) => page.evaluate(() => localStorage.getItem('checklist'));
 
-test('splits a dictated line into items, and shows them before adding', async ({ page, app }) => {
-  await makeList(page, 'Packing', []);
-  await add(page, 'Socks, charger, and passport.');
-  await expect(preview(page)).toHaveText(['Socks', 'charger', 'passport']);
-  expect(JSON.parse(await saved(page)).lists[0].items).toEqual([]);
-  await page.getByRole('button', { name: 'Add 3 items' }).click();
-  await expect(names(page)).toHaveText(['Socks', 'charger', 'passport']);
-  await expect(page.locator('#add-input')).toHaveValue('');
-  await page.reload();
-  await expect(names(page)).toHaveText(['Socks', 'charger', 'passport']);
-
-  await add(page, 'soap AND towel and razor');
-  await expect(preview(page)).toHaveText(['soap', 'towel', 'razor']);
-});
-
-test('joins two pieces that belong together', async ({ page, app }) => {
-  await makeList(page, 'Dinner', []);
-  await add(page, 'bread and mac and cheese, the good one');
-  await expect(preview(page)).toHaveText(['bread', 'mac', 'cheese', 'the good one']);
-  await page.getByRole('button', { name: 'Join cheese to mac' }).click();
-  await page.getByRole('button', { name: 'Join the good one to mac and cheese' }).click();
-  await expect(preview(page)).toHaveText(['bread', 'mac and cheese, the good one']);
-  await page.getByRole('button', { name: 'Add 2 items' }).click();
-  await page.reload();
-  await expect(names(page)).toHaveText(['bread', 'mac and cheese, the good one']);
-});
-
-test('Cancel, or leaving the list, adds nothing', async ({ page, app }) => {
-  await makeList(page, 'Packing', ['Passport']);
-  await add(page, 'socks and charger');
-  await page.getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#add-input')).toHaveValue('socks and charger');
-  await expect(preview(page)).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Add' }).click();
-  await toLists(page);
-  await page.getByRole('link', { name: 'Packing' }).click();
-  await expect(preview(page)).toHaveCount(0);
-  await expect(page.locator('#add-input')).toBeVisible();
-  await expect(names(page)).toHaveText(['Passport']);
-});
-
-test('adds a single item at once, and never splits a list name', async ({ page, app }) => {
-  await makeList(page, 'Bits and bobs', []);
-  // "and" inside a word and the comma in a number are not places to split.
-  for (const item of ['Sandals', 'Candy', 'Rock-and-roll', '1,000 staples', 'Call Dr.']) await add(page, item);
-  await expect(names(page)).toHaveText(['Sandals', 'Candy', 'Rock-and-roll', '1,000 staples', 'Call Dr.']);
-  await expect(page.locator('#preview')).toBeHidden();
-});
-
-test('adds a line with nothing to split exactly as typed', async ({ page, app }) => {
-  await makeList(page, 'Films', []);
-  const titles = ['And Then There Were None', 'And', 'Now and'];
-  for (const title of titles) await add(page, title);
-  await expect(names(page)).toHaveText(titles);
-  await expect(page.locator('#preview')).toBeHidden();
-});
-
-test('takes a long dictated line whole', async ({ page, app }) => {
-  await makeList(page, 'Packing', []);
-  const items = Array.from({ length: 40 }, (_, i) => `thing number ${i}`);
-  await page.locator('#add-input').focus();
-  await page.keyboard.insertText(items.join(' and ')); // held to the box's length limit, unlike fill()
-  await page.getByRole('button', { name: 'Add' }).click();
-  await expect(preview(page)).toHaveText(items);
-});
-
-test('opens lists saved by the version before dictation', async ({ page, app }) => {
-  // Copied from the phone storage that version (commit 25d3297) wrote.
+test('opens lists saved by the version before talking was added', async ({ page, app }) => {
+  // Copied from the phone storage that the live version (commit 25d3297) wrote.
   const before = JSON.stringify({
     version: 1,
     lists: [
@@ -367,8 +299,13 @@ test('only the store can change the lists, and it saves every change', async ({ 
       results.push([name, localStorage.getItem('checklist') === JSON.stringify({ version: 1, lists: store.lists() })]);
     const id = store.addList('Packing');
     check('addList');
-    store.addItems(id, ['Passport', 'Socks']);
-    check('addItems');
+    store.addItem(id, 'Passport');
+    check('addItem');
+    store.addItem(id, 'Socks');
+    store.addSpoken(id, '', ['Soap']);
+    check('addSpoken');
+    store.addSpoken(null, 'Costco', ['Corn']);
+    check('addSpoken to a new list');
     store.setDone(id, 0, true);
     check('setDone');
     store.untickAll(id);
@@ -399,7 +336,7 @@ test('only the store can change the lists, and it saves every change', async ({ 
     return results;
   });
   expect(results.filter(([, ok]) => !ok)).toEqual([]);
-  expect(results).toHaveLength(12);
+  expect(results).toHaveLength(14);
 });
 
 test('keeps a change only once it is saved', async ({ page, app }) => {
@@ -412,7 +349,7 @@ test('keeps a change only once it is saved', async ({ page, app }) => {
     };
     let error = null;
     try {
-      store.addItems(store.lists()[0].id, ['Socks']);
+      store.addItem(store.lists()[0].id, 'Socks');
     } catch ({ message }) {
       error = message;
     }

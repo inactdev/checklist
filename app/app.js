@@ -1,25 +1,19 @@
+import * as claude from './claude.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
 
 let editing = false;
-// The pieces of a typed or dictated line, waiting for a yes before they are added.
+// What Claude found in the talk box, waiting for Add: { target, name, items },
+// where target is a list's id, NEW, or '' while no list is chosen.
 let pending = null;
+// The request to Claude while it is under way.
+let asking = null;
 
-// Where a line is split: at commas and at the word "and". The comma in a number
-// such as 1,000 is left alone.
-const SEPARATOR = /((?:\s*(?:(?<!\d),|,(?!\d)|(?<!\S)and(?![^\s,])))+\s*)/i;
-
-// Each piece keeps what stood before it, so that two can be joined again.
-function split(line) {
-  // Dictation often ends a sentence with a period.
-  const parts = (SEPARATOR.test(line) ? line.replace(/\.$/, '') : line).split(SEPARATOR);
-  const pieces = [];
-  for (let i = 0; i < parts.length; i += 2) {
-    if (parts[i]) pieces.push({ text: parts[i], before: parts[i - 1] });
-  }
-  return pieces;
-}
+const NEW = 'new';
+// What is in the talk box is kept on the phone, so that a problem, a visit to
+// Settings or closing the app does not lose it.
+const SAID = 'checklist-said';
 
 // The address after "#" says which screen is showing.
 function screen() {
@@ -89,19 +83,46 @@ function itemRow(listId, item, index) {
   return element('li', {}, element('label', {}, box, element('span', { className: 'name', textContent: item.text })));
 }
 
-// A row of the check before several items are added.
-function previewRow(piece, index) {
-  const row = element('li', {}, element('span', { className: 'name', textContent: piece.text }));
-  if (index) {
-    const above = pending[index - 1];
-    const join = () => {
-      pending.splice(index - 1, 2, { text: above.text + piece.before + piece.text, before: above.before });
+// A row of what was found, to correct or take out before it is added.
+function previewRow(text, index) {
+  const input = element('input', { value: text, maxLength: 200, ariaLabel: `Item ${index + 1}` });
+  input.addEventListener('input', () => {
+    pending.items[index] = input.value;
+    checkPreview();
+  });
+  const remove = element('button', {
+    type: 'button',
+    textContent: '✕',
+    ariaLabel: `Leave out ${text}`,
+    onclick: () => {
+      pending.items.splice(index, 1);
       render();
-    };
-    const label = `Join ${piece.text} to ${above.text}`;
-    row.append(element('button', { type: 'button', textContent: 'Join ↑', ariaLabel: label, onclick: join }));
-  }
-  return row;
+    },
+  });
+  return element('li', { className: 'editing' }, input, remove);
+}
+
+const newListLabel = () => (pending.name.trim() ? `New list: ${pending.name.trim()}` : 'New list…');
+
+// Add waits for a list and at least one item.
+function checkPreview() {
+  const hasList = pending.target === NEW ? !!pending.name.trim() : !!pending.target;
+  $('preview-add').disabled = !hasList || !pending.items.some((text) => text.trim());
+}
+
+function renderPreview() {
+  $('preview').hidden = !pending;
+  if (!pending) return;
+  $('preview-list').replaceChildren(
+    ...(pending.target ? [] : [new Option('Choose a list…', '')]),
+    ...store.lists().map((list) => new Option(list.name, list.id)),
+    new Option(newListLabel(), NEW),
+  );
+  $('preview-list').value = pending.target;
+  $('preview-name').hidden = pending.target !== NEW;
+  $('preview-name').value = pending.name;
+  $('preview-items').replaceChildren(...pending.items.map(previewRow));
+  checkPreview();
 }
 
 function render() {
@@ -113,7 +134,8 @@ function render() {
   $('progress').textContent = name === 'list' && list.items.length ? count(list) : '';
   $('back').hidden = name === 'lists';
   $('settings-link').hidden = name !== 'lists';
-  $('edit').hidden = !entries.length || !!pending;
+  // No renaming or deleting while items are on their way to a list.
+  $('edit').hidden = !entries.length || !!pending || !!asking;
   $('edit').textContent = editing ? 'Done' : 'Edit';
 
   $('rows').replaceChildren(
@@ -126,22 +148,18 @@ function render() {
   $('empty').textContent = name === 'lists' ? 'No lists yet. Name your first one below.' : 'Nothing here yet.';
   $('empty').hidden = name === 'settings' || entries.length > 0 || !!pending;
   $('add').hidden = name === 'settings' || editing || !!pending;
+  $('talk').hidden = name === 'settings' || editing || !!pending;
+  $('talk-input').readOnly = !!asking;
+  $('talk-send').disabled = !!asking;
+  $('talk-send').textContent = asking ? 'Working…' : 'Show items';
   $('add-input').placeholder = name === 'list' ? 'New item' : 'New list';
   $('add-input').ariaLabel = $('add-input').placeholder;
-  $('add-input').maxLength = name === 'list' ? 2000 : 200; // room to dictate many items at once
-  $('preview').hidden = !pending;
-  $('preview-items').replaceChildren(...(pending ?? []).map(previewRow));
-  $('preview-add').textContent = pending?.length === 1 ? 'Add 1 item' : `Add ${pending?.length} items`;
+  renderPreview();
   $('reset').hidden = name !== 'list' || editing || !!pending || !list.items.length;
   $('reset').disabled = name === 'list' && !list.items.some((i) => i.done);
   $('settings').hidden = name !== 'settings';
-}
-
-function addItems(listId, pieces) {
-  store.addItems(listId, pieces.map((piece) => piece.text));
-  $('add-input').value = '';
-  pending = null;
-  render();
+  $('key-state').textContent = claude.key() ? 'A key is saved on this phone.' : 'No key saved yet.';
+  $('key-remove').hidden = !claude.key();
 }
 
 $('add').addEventListener('submit', (event) => {
@@ -149,24 +167,90 @@ $('add').addEventListener('submit', (event) => {
   const text = $('add-input').value.trim();
   if (!text) return;
   const { name, list } = screen();
-  if (name !== 'list') {
-    $('add-input').value = '';
+  $('add-input').value = '';
+  if (name === 'list') {
+    store.addItem(list.id, text);
+    render();
+  } else {
     location.hash = `#/list/${store.addList(text)}`;
-    return;
   }
-  const pieces = split(text);
-  // With nothing to split, the line is added exactly as typed, "and" and all.
-  if (pieces.length < 2) return addItems(list.id, [{ text }]);
-  // The line stays in the box until the yes, so Cancel gives it back.
-  pending = pieces;
-  render();
-  $('preview').scrollIntoView({ block: 'nearest' });
 });
 
-$('preview-add').addEventListener('click', () => addItems(screen().list.id, pending));
+// Shows why talking did not work. What was said stays in the box.
+function say(problem) {
+  $('talk-message').textContent = problem && `${problem} What you said is still here.`;
+}
+
+$('talk-input').value = localStorage.getItem(SAID) ?? '';
+$('talk-input').addEventListener('input', () => {
+  localStorage.setItem(SAID, $('talk-input').value);
+});
+
+$('talk').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const said = $('talk-input').value.trim();
+  if (!said || asking) return;
+  say('');
+  if (!claude.key()) return say('Talking needs your Claude key. Add it in Settings.');
+  if (!navigator.onLine) return say('There’s no internet, and talking needs it.');
+  const request = new AbortController();
+  asking = request;
+  render();
+  try {
+    const { list, items } = await claude.understand(said, store.lists().map((l) => l.name), request);
+    const open = screen().list;
+    const named = list && store.lists().find((l) => store.same(l.name, list));
+    pending = { target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
+  } catch (error) {
+    if (asking !== request) return; // given up: another screen is showing
+    say(error.message);
+  }
+  asking = null;
+  render();
+  if (pending) $('preview').scrollIntoView({ block: 'nearest' });
+});
+
+$('preview-list').addEventListener('change', () => {
+  pending.target = $('preview-list').value;
+  render();
+});
+
+$('preview-name').addEventListener('input', () => {
+  pending.name = $('preview-name').value;
+  $('preview-list').selectedOptions[0].textContent = newListLabel();
+  checkPreview();
+});
+
+$('preview-add').addEventListener('click', () => {
+  const texts = pending.items.map((text) => text.trim()).filter(Boolean);
+  const name = pending.name.trim();
+  // A "new" list with the name of one that is there goes into that one.
+  const listId = pending.target === NEW ? (store.lists().find((l) => store.same(l.name, name))?.id ?? null) : pending.target;
+  const id = store.addSpoken(listId, name, texts);
+  pending = null;
+  $('talk-input').value = '';
+  localStorage.removeItem(SAID);
+  if (screen().list?.id === id) render();
+  else location.hash = `#/list/${id}`;
+});
 
 $('preview-cancel').addEventListener('click', () => {
   pending = null;
+  render();
+});
+
+$('key-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const value = $('key').value.trim();
+  if (!value) return;
+  claude.setKey(value);
+  $('key').value = '';
+  render();
+});
+
+$('key-remove').addEventListener('click', () => {
+  if (!confirm('Remove the key from this phone?')) return;
+  claude.setKey('');
   render();
 });
 
@@ -223,7 +307,11 @@ $('restore').addEventListener('change', async () => {
 addEventListener('hashchange', () => {
   editing = false;
   pending = null;
+  asking?.abort();
+  asking = null;
+  say('');
   $('add-input').value = '';
+  $('key').value = '';
   $('message').textContent = '';
   render();
   scrollTo(0, 0);

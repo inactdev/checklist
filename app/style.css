@@ -192,24 +192,58 @@ button:disabled {
   color: #fff;
 }
 
-#preview h2 {
-  margin: 1rem 0 0;
+#talk {
+  margin: 1rem 0;
+}
+
+textarea,
+select {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+/* Grows to fit a long sentence, where the phone can do that. */
+textarea {
+  field-sizing: content;
+  resize: none;
+}
+
+#talk button {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+#talk-message {
+  margin: 0.5rem 0 0;
+}
+
+#talk-message:empty {
+  display: none;
+}
+
+#preview h2,
+#settings h2 {
+  margin: 1rem 0 0.5rem;
   font-size: 1.25rem;
 }
 
-#preview li {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 3.25rem;
-  padding: 0.25rem 0.5rem 0.25rem 1rem;
+#settings h2 {
+  margin-top: 2rem;
 }
 
-#preview li button {
-  flex: none;
+#preview-name,
+#key {
+  width: 100%;
+  margin-top: 0.5rem;
 }
 
-#preview-add {
+#preview-add,
+#talk button {
   background: var(--accent);
   color: #fff;
 }

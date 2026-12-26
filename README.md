@@ -6,12 +6,30 @@ For example: make a list called "Packing" with Passport, Charger and Socks. Tick
 them off as you pack. Before the next trip, tap **Reset** and they are all
 unticked again.
 
-## Add several things at once
+## Add by talking
 
-Open a list, tap the box, tap the microphone on your keyboard and say "socks and
-charger and passport". Tap **Add**. The app splits at "and" and at commas, and
-shows you the three items before it adds them. If it split something that
-belongs together, such as "mac and cheese", tap **Join** next to the second half.
+Tap the big box at the top, tap the microphone on your keyboard and say it the
+way you would: "At Costco I need corn, chicken and, um, nuts." Then tap **Show
+items**. The app shows **New list: Costco** (or your Costco list, if you have
+one) with Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
+
+- An item already on the list is not added twice. If it was ticked, it is unticked.
+- If you name no list, it uses the one you have open, or asks which.
+- Typing in **New item** or **New list** still works as before, with no internet.
+
+This uses Claude, made by Anthropic, and needs your own key:
+
+1. In [the Claude Console](https://platform.claude.com/), sign in and make sure
+   there is a balance on the [Billing page](https://platform.claude.com/spending/billing).
+2. Set a monthly limit on the [Spend limits page](https://platform.claude.com/spending/spend-limits).
+3. On the [API keys page](https://platform.claude.com/keys/api-keys), tap
+   **Create key** and copy it.
+4. In the app, open **Settings**, paste it and tap **Save key**.
+
+What you say and the names of your lists are sent to Anthropic; what is on the
+lists is not. The key stays on your phone and is not in backup files. Other pages
+published under the same github.io address could read it, as they could the
+lists, so publish only pages you trust there.
 
 ## Put it on your iPhone
 
@@ -23,8 +41,8 @@ belongs together, such as "mac and cheese", tap **Join** next to the second half
 
 ## Good to know
 
-- Your lists are only on your phone. There is no account and nothing is synced.
-- It works with no internet after you have opened it once.
+- Your lists are saved only on your phone. There is no account and nothing is synced.
+- It works with no internet after you have opened it once. Only talking needs it.
 - Deleting the icon can delete your lists. Save a backup first: **Settings >
   Save a backup file**, then **Save to Files**.
 - After an update, close the app fully and open it again. It can take a second

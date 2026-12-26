@@ -26,6 +26,22 @@
   </header>
 
   <main>
+    <form id="talk">
+      <textarea id="talk-input" rows="3" maxlength="2000" aria-label="Say what to add"
+        placeholder="Tap the keyboard’s microphone and say what to add"></textarea>
+      <button id="talk-send">Show items</button>
+      <p id="talk-message" role="status"></p>
+    </form>
+
+    <section id="preview" aria-labelledby="preview-title" hidden>
+      <h2 id="preview-title">Add these?</h2>
+      <select id="preview-list" aria-label="List to add to"></select>
+      <input id="preview-name" maxlength="200" autocomplete="off" aria-label="Name of the new list" placeholder="Name of the new list">
+      <ul id="preview-items"></ul>
+      <button id="preview-add" type="button">Add</button>
+      <button id="preview-cancel" type="button">Cancel</button>
+    </section>
+
     <ul id="rows"></ul>
     <p id="empty"></p>
 
@@ -33,13 +49,6 @@
       <input id="add-input" autocomplete="off" enterkeyhint="done" maxlength="200">
       <button>Add</button>
     </form>
-
-    <section id="preview" aria-labelledby="preview-title">
-      <h2 id="preview-title">Add these?</h2>
-      <ul id="preview-items"></ul>
-      <button id="preview-add" type="button"></button>
-      <button id="preview-cancel" type="button">Cancel</button>
-    </section>
 
     <button id="reset" type="button">Reset</button>
 
@@ -50,6 +59,17 @@
         <input id="restore" type="file" accept=".json,application/json">
       </label>
       <p id="message" role="status"></p>
+
+      <h2>Adding by talking</h2>
+      <p>What you say and the names of your lists are sent to Claude, made by Anthropic. It needs the internet and your own
+        Claude API key, and each use costs a little from your Claude balance.</p>
+      <form id="key-form">
+        <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Claude API key"
+          placeholder="Paste your Claude API key">
+        <button>Save key</button>
+      </form>
+      <p id="key-state" aria-live="polite"></p>
+      <button id="key-remove" type="button">Remove key</button>
     </section>
   </main>
 </body>

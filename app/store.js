@@ -53,14 +53,40 @@ const listIn = (next, id) => next.lists.find((list) => list.id === id);
 // The rows of one list, or the lists themselves when listId is null.
 const rows = (next, listId) => (listId === null ? next.lists : listIn(next, listId).items);
 
-export function addList(name) {
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  change((next) => next.lists.push({ id, name, items: [] }));
-  return id;
+// Whether two names or items are the same thing, however they are capitalized.
+export function same(a, b) {
+  const plain = (text) => text.trim().replace(/\s+/g, ' ').replace(/’/g, "'").toLowerCase();
+  return plain(a) === plain(b);
 }
 
-export function addItems(listId, texts) {
-  change((next) => listIn(next, listId).items.push(...texts.map((text) => ({ text, done: false }))));
+const newList = (name) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, items: [] });
+
+export function addList(name) {
+  const list = newList(name);
+  change((next) => next.lists.push(list));
+  return list.id;
+}
+
+export function addItem(listId, text) {
+  change((next) => listIn(next, listId).items.push({ text, done: false }));
+}
+
+// Adds what was said, in one save. A listId of null makes a list called `name`
+// first. An item already on the list is not added again, but unticked. Returns
+// the list's id.
+export function addSpoken(listId, name, texts) {
+  const made = listId === null ? newList(name) : null;
+  const id = made?.id ?? listId;
+  change((next) => {
+    if (made) next.lists.push(made);
+    const { items } = listIn(next, id);
+    for (const text of texts) {
+      const there = items.find((item) => same(item.text, text));
+      if (there) there.done = false;
+      else items.push({ text, done: false });
+    }
+  });
+  return id;
 }
 
 export function setDone(listId, index, done) {
