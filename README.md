@@ -31,6 +31,30 @@ lists is not. The key stays on your phone and is not in backup files. Other page
 published under the same github.io address could read it, as they could the
 lists, so publish only pages you trust there.
 
+## Same lists on every device
+
+For example: add "Nuts" to Costco on your laptop, and it is on your phone at the
+store.
+
+This needs a free sync service of your own on Cloudflare. Until it is set up, the
+app syncs nothing and Settings does not mention it.
+
+- In **Settings**, type the setup password and tap **Create passkey**. On your
+  other devices tap **Sign in with Face ID**. It asks only when signing in.
+- Lists already on a device are added to the others, not replaced. A list with
+  the same name as one in the service is treated as that list.
+- When two devices change one list, both changes are kept. For the same item,
+  the later change wins, except that a deleted item stays deleted.
+- Restoring a backup file while signed in replaces the lists on every device.
+  Something added on another device that this one has not seen yet is kept.
+- An open app looks for changes about every 20 seconds, and when you come back
+  to it. With no internet, changes wait and go up later.
+- Changing the setup password, then publishing again, signs every device out.
+
+The sync service holds your lists, and Cloudflare hosts it. The sign-in is kept
+in the browser's storage, which other pages under the same github.io address
+could read, so publish only pages you trust there.
+
 ## Microphone test
 
 **Settings > Microphone test** records your voice and plays it back, to find out
@@ -46,8 +70,9 @@ whether this works time after time on your phone. Nothing is sent or saved.
 
 ## Good to know
 
-- Your lists are saved only on your phone. There is no account and nothing is synced.
-- It works with no internet after you have opened it once. Only talking needs it.
+- Unless you sign in to sync, your lists are saved only on your phone.
+- It works with no internet after you have opened it once. Only talking and
+  syncing need it.
 - Deleting the icon can delete your lists. Save a backup first: **Settings >
   Save a backup file**, then **Save to Files**.
 - After an update, close the app fully and open it again. It can take a second
@@ -63,7 +88,16 @@ Plain HTML, CSS and JavaScript with no build step. The app is the `app/` folder.
     npm test      # runs the tests in iPhone size
 
 Only `app/store.js` can change the lists, and it saves every change itself. Add
-new kinds of change there.
+new kinds of change there, and stamp the fields they set, so that syncing knows
+which change is later. `app/merge.js` combines two copies; the app and the sync
+service both use it.
+
+The sync service is in `service/`. The tests run it on your computer, with no
+Cloudflare account. On `master`, GitHub publishes it with three secrets from the
+`service` environment (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and
+`SETUP_PASSWORD`) and writes its address into the app. With none of them set, it
+is skipped. With only some set, or if publishing the service fails, the app is
+not published either, so a phone never loses syncing by mistake.
 
 A change merged into `master` is tested on GitHub and then published to GitHub
 Pages. If you add a file to `app/`, add it to the list in `app/sw.js` so it works

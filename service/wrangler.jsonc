@@ -1,0 +1,16 @@
+// The sync service: a free Cloudflare Worker that holds the lists.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "checklist-sync",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  "exports": { "Vault": { "type": "durable-object", "storage": "sqlite" } },
+  // The only web page allowed to call the service, and so the one passkeys are for.
+  "vars": { "ORIGIN": "https://inactdev.github.io" },
+  // Set from GitHub when publishing. Without it the deploy fails.
+  "secrets": { "required": ["SETUP_PASSWORD"] }
+}

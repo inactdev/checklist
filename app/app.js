@@ -1,6 +1,7 @@
 import * as claude from './claude.js';
 import * as mic from './mic.js';
 import * as store from './store.js';
+import * as sync from './sync.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -166,7 +167,60 @@ function render() {
   $('mic').hidden = name !== 'mic';
   $('key-state').textContent = claude.key() ? 'A key is saved on this phone.' : 'No key saved yet.';
   $('key-remove').hidden = !claude.key();
+  renderSync();
 }
+
+// Why syncing or signing in failed, or when it last worked.
+let syncProblem = '';
+let signingIn = false;
+
+function renderSync() {
+  const inside = sync.signedIn();
+  const where = inside ? 'on this device and in your sync service' : 'stored only on this phone';
+  $('stored').textContent = `Your lists are ${where}. Save a backup file now and then, and keep it somewhere safe.`;
+  $('sync').hidden = !sync.offered;
+  $('sync-out').hidden = inside;
+  $('sync-signout').hidden = !inside;
+  $('sync-signin').disabled = $('sync-form').querySelector('button').disabled = signingIn;
+  $('sync-state').textContent = signingIn ? 'Signing in…' : syncProblem || sync.status();
+  // Being signed out without asking to be is worth saying on the first screen too.
+  const lost = sync.lost();
+  $('sync-note').textContent = lost ? sync.status() : '';
+  $('sync-note').hidden = !lost || screen().name !== 'lists';
+}
+
+async function signIn(how) {
+  if (signingIn) return;
+  signingIn = true;
+  syncProblem = '';
+  renderSync();
+  try {
+    await how();
+  } catch (error) {
+    syncProblem = error.message;
+  }
+  signingIn = false;
+  render();
+}
+
+$('sync-signin').addEventListener('click', () => signIn(sync.signIn));
+
+$('sync-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const password = $('sync-password').value.trim();
+  if (!password) return;
+  signIn(async () => {
+    await sync.register(password);
+    $('sync-password').value = '';
+  });
+});
+
+$('sync-signout').addEventListener('click', () => {
+  if (!confirm('Stop syncing on this device? The lists stay on it.')) return;
+  syncProblem = '';
+  sync.signOut();
+  render();
+});
 
 $('add').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -348,7 +402,8 @@ $('restore').addEventListener('change', async () => {
     return;
   }
   const lists = (n) => (n === 1 ? '1 list' : `${n} lists`);
-  if (!confirm(`Replace what is on this phone (${lists(store.lists().length)}) with the backup (${lists(backup.lists.length)})?`)) return;
+  const where = sync.signedIn() ? 'on every device' : 'on this phone';
+  if (!confirm(`Replace what is ${where} (${lists(store.lists().length)}) with the backup (${lists(backup.lists.length)})?`)) return;
   store.restore(backup);
   $('message').textContent = `Restored ${lists(backup.lists.length)}.`;
 });
@@ -362,12 +417,21 @@ addEventListener('hashchange', () => {
   say('');
   $('add-input').value = '';
   $('key').value = '';
+  $('sync-password').value = '';
+  syncProblem = '';
   $('message').textContent = '';
   render();
   document.querySelector('main').scrollTop = 0;
 });
 
 render();
+
+sync.start({
+  // New lists must not be drawn over something half typed or waiting for Add.
+  busy: () => editing || !!pending || !!asking,
+  lists: render,
+  status: renderSync,
+});
 
 // Keeps a copy of the app on the phone so it opens with no internet.
 navigator.serviceWorker?.register('sw.js');
