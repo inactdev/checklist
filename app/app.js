@@ -231,10 +231,49 @@ $('add').addEventListener('submit', (event) => {
   if (name === 'list') {
     store.addItem(list.id, text);
     render();
+    showNewest();
   } else {
     location.hash = `#/list/${store.addList(text)}`;
   }
 });
+
+// The end of the list, where new entries go, just above the New item box.
+function showNewest() {
+  $('rows').lastElementChild?.scrollIntoView({ block: 'end' });
+}
+
+// The iPhone keyboard covers the bottom of the page without making the page any
+// shorter. While a text box is in use, the app is fitted into the part that can
+// still be seen, so the New item box sits on the keyboard with the list above it.
+const view = window.visualViewport;
+const typing = () => document.activeElement.matches('textarea, input:not([type=checkbox])');
+
+function fit() {
+  const { style } = document.documentElement;
+  // Not while zoomed in, when the part seen is small for another reason.
+  if (typing() && view.scale < 1.01) {
+    style.setProperty('--height', `${view.height}px`);
+    style.setProperty('--top', `${view.offsetTop}px`);
+  } else {
+    style.removeProperty('--height');
+    style.removeProperty('--top');
+  }
+}
+
+// Whether the talking box was the last text box used; CSS then drops the New
+// item box where room is short. It stays so until another box is used: bringing
+// it back as the talking box loses focus would cover Show items mid-tap.
+addEventListener('focusin', () => {
+  if (typing()) document.body.classList.toggle('talking', document.activeElement === $('talk-input'));
+});
+
+view.addEventListener('scroll', fit);
+view.addEventListener('resize', () => {
+  fit();
+  if (document.activeElement === $('add-input')) showNewest();
+  else if (typing()) document.activeElement.scrollIntoView({ block: 'nearest' });
+});
+$('add-input').addEventListener('focus', showNewest);
 
 // Shows why talking did not work. What was said stays in the box.
 function say(problem) {
@@ -382,7 +421,7 @@ addEventListener('hashchange', () => {
   syncProblem = '';
   $('message').textContent = '';
   render();
-  scrollTo(0, 0);
+  document.querySelector('main').scrollTop = 0;
 });
 
 render();
