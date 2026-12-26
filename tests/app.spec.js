@@ -378,11 +378,11 @@ test('saves every app file for offline use', async ({ app }) => {
 });
 
 // A list too long for the screen: Item 1 to Item 30.
-async function longList(page) {
+async function longList(page, name = 'Costco') {
   const items = Array.from({ length: 30 }, (_, i) => ({ text: `Item ${i + 1}`, done: false }));
   await page.evaluate(
     (data) => localStorage.setItem('checklist', data),
-    JSON.stringify({ version: 1, lists: [{ id: 'long', name: 'Costco', items }] }),
+    JSON.stringify({ version: 1, lists: [{ id: 'long', name, items }] }),
   );
   await page.goto(`${page.url()}#/list/long`);
   await page.reload(); // the lists are read when the app opens
@@ -442,4 +442,71 @@ test('the talking box has room for all of its hint', async ({ page, app }) => {
   // The hint typed in as words shows how much room it takes.
   await talkBox.fill(await talkBox.getAttribute('placeholder'));
   expect(empty).toBeGreaterThanOrEqual(await height());
+});
+
+const bottomOf = async (locator) => {
+  const { y, height } = await locator.boundingBox();
+  return y + height;
+};
+
+// The last two items can be seen, between the top of the screen and the box.
+async function twoNewestShow(page) {
+  for (const row of [page.locator('#rows li').nth(-2), page.locator('#rows li').nth(-1)]) {
+    await expect(row).toBeInViewport({ ratio: 0.98 });
+    expect(await bottomOf(row)).toBeLessThanOrEqual((await page.locator('#add-input').boundingBox()).y);
+  }
+}
+
+test('sideways with the keyboard up, the list and the talking box still have room', async ({ page, app }) => {
+  await page.setViewportSize({ width: 852, height: 393 });
+  await longList(page);
+  const title = page.getByRole('heading', { name: 'Costco' });
+  await expect(title).toBeVisible();
+  // The app is narrower than the screen here; the sides have its color too.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(242, 242, 247)');
+
+  await page.locator('#add-input').focus();
+  await seen(page, 190);
+  await twoNewestShow(page);
+
+  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
+  await talkBox.fill('At Costco I need corn, breakfast sausages, sauerkraut, chicken and nuts. '.repeat(4));
+  await talkBox.focus();
+  await seen(page, 190);
+  // All of a long sentence, five lines here, is above the keyboard.
+  expect((await talkBox.boundingBox()).height).toBeGreaterThan(100);
+  await expect(talkBox).toBeInViewport({ ratio: 0.98 });
+  expect(await bottomOf(talkBox)).toBeLessThanOrEqual(190);
+
+  await talkBox.blur();
+  await seen(page, null);
+  await expect(title).toBeVisible();
+  await expect(page.locator('#add-input')).toBeVisible();
+});
+
+test('a very long list name does not push the list off the screen', async ({ page, app }) => {
+  await longList(page, 'Things to pack for the trip '.repeat(7).trim());
+  await page.locator('#add-input').focus();
+  await seen(page, 420);
+  await twoNewestShow(page);
+});
+
+test('tapping New item with the keyboard already up jumps to the newest item', async ({ page, app }) => {
+  await longList(page);
+  await page.getByRole('textbox', { name: 'Say what to add' }).focus();
+  await seen(page, 420);
+  const last = page.locator('#rows li').last();
+  await expect(last).not.toBeInViewport();
+  await page.locator('#add-input').focus(); // the keyboard stays, so nothing is resized
+  await twoNewestShow(page);
+});
+
+test('a list opens at its top, however far down the screen before it was', async ({ page, app }) => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ text: `Item ${i + 1}`, done: false }));
+  const lists = Array.from({ length: 30 }, (_, i) => ({ id: `l${i + 1}`, name: `List ${i + 1}`, items }));
+  await page.evaluate((data) => localStorage.setItem('checklist', data), JSON.stringify({ version: 1, lists }));
+  await page.reload();
+  await page.getByRole('link', { name: 'List 30' }).click(); // scrolls down to reach it
+  await expect(page.getByRole('heading', { name: 'List 30' })).toBeVisible();
+  await expect(page.locator('#rows li').first()).toBeInViewport({ ratio: 0.98 });
 });

@@ -27,6 +27,12 @@
   display: none !important;
 }
 
+/* Here and not on body: body's container-type stops its background from
+   filling the screen. */
+html {
+  background: var(--bg);
+}
+
 /* The screen is in three parts: the title stays at the top and the New item box
    at the bottom, and only what is between them scrolls. --height and --top are
    set by app.js while the keyboard is up. */
@@ -38,10 +44,10 @@ body {
   display: flex;
   flex-direction: column;
   height: var(--height, 100dvh);
+  container-type: size; /* lets the rules below ask how tall the app is */
   margin: 0 auto;
   max-width: 34rem;
   padding-top: env(safe-area-inset-top);
-  background: var(--bg);
   color: var(--text);
   font: 17px/1.35 -apple-system, system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
@@ -65,6 +71,15 @@ main {
 /* With no New item box under it, the end has to clear the bottom of the phone. */
 main:has(+ #add[hidden]) {
   padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+}
+
+/* With the phone sideways and the keyboard up, there is only room for what is
+   in use: the title goes, and so does the New item box while talking. */
+@container (max-height: 18rem) {
+  header,
+  main:has(#talk-input:focus) + #add {
+    display: none;
+  }
 }
 
 nav {
@@ -93,6 +108,11 @@ h1 {
   margin: 0;
   font-size: 2rem;
   overflow-wrap: anywhere;
+  /* The title stays on screen, so a very long name must not fill it. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 #progress,
