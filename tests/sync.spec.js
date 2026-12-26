@@ -586,6 +586,7 @@ test('asks one question before showing how to sign in', async ({ world }) => {
   await asks();
   await button('Yes').click();
   await expect(button('Sign in with Face ID or Touch ID')).toBeVisible();
+  await expect(phone.getByText('No passkey yet? Tap Back and choose No.')).toBeVisible();
   await expect(password).toBeHidden();
   await button('Back').click();
   await asks();

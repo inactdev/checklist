@@ -50,9 +50,10 @@ app syncs nothing and Settings does not mention it.
   A deletion reaches the others only from a signed-in device.
 - A list or item typed separately with the same name as a synced one is taken to
   be that one, as the synced copy has it.
-- A backup restored on a device that is not signed in cannot override or delete
-  anything synced: at sign-in, the synced ticks, names and order stand. To make a
-  backup win, sign in first and then restore it.
+- A backup restored on a device that is not signed in cannot delete or change
+  anything synced: at sign-in, the synced ticks, names and order stand. It can
+  add things, so something you deleted may come back. To make a backup win, sign
+  in first and then restore it.
 - When two devices change one list, both changes are kept. For the same item,
   the later change wins, except that a deleted item stays deleted.
 - Restoring a backup file while signed in replaces the lists on every device.
