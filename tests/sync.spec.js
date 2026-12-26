@@ -202,8 +202,93 @@ test('adds what a second device already had, instead of replacing it', async ({ 
   for (const page of [phone, laptop]) {
     await page.goto(world.url);
     // "costco" typed on the laptop is the phone's Costco, not a second one.
-    await expect(page.locator('#rows li')).toHaveText([/^costco0 of 2$/i, 'Packing0 of 1']);
+    await expect(page.locator('#rows li')).toHaveText(['Costco0 of 2', 'Packing0 of 1']);
   }
+});
+
+test('signing in again only adds: nothing synced is deleted or changed', async ({ world }) => {
+  const { phone, laptop } = await pair(world, ['Corn', 'Chicken']);
+  await open(phone, world.url, 'Costco');
+  await box(phone, 'Corn').check();
+  await sent(phone, world);
+
+  await laptop.goto(`${world.url}#/settings`);
+  laptop.once('dialog', (dialog) => {
+    expect(dialog.message()).toContain('are undone');
+    dialog.accept();
+  });
+  await laptop.getByRole('button', { name: 'Sign out of sync' }).click();
+  // Tidying up the signed-out laptop, then typing what is partly there already.
+  await laptop.goto(world.url);
+  await laptop.getByRole('button', { name: 'Edit' }).click();
+  laptop.once('dialog', (dialog) => dialog.accept());
+  await laptop.getByRole('button', { name: 'Delete Costco' }).click();
+  await makeList(laptop, world.url, 'Costco', ['corn', 'Eggs']);
+
+  await laptop.goto(`${world.url}#/settings`);
+  await laptop.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(laptop)).toContainText('Synced at');
+  await comeBack(phone);
+  for (const page of [phone, laptop]) {
+    await open(page, world.url, 'Costco');
+    await expect(names(page)).toHaveText(['Corn', /Chicken|Eggs/, /Chicken|Eggs/]);
+    await expect(box(page, 'Corn')).toBeChecked();
+  }
+});
+
+test('a device loaded from an old backup deletes and undoes nothing when it first signs in', async ({ world }) => {
+  const phone = await world.device();
+  await makeList(phone, world.url, 'Costco', ['Corn', 'Chicken']);
+  await phone.goto(`${world.url}#/settings`);
+  const download = phone.waitForEvent('download');
+  await phone.getByRole('button', { name: 'Save a backup file' }).click();
+  const backup = await (await download).path();
+  await makeList(phone, world.url, 'Packing', ['Passport']);
+  // After the backup, one item is renamed and another ticked.
+  await open(phone, world.url, 'Costco');
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  await phone.getByRole('textbox', { name: 'Name of Corn' }).fill('Sweet corn');
+  await phone.getByRole('button', { name: 'Done' }).click();
+  await box(phone, 'Chicken').check();
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toContainText('Synced at');
+
+  const laptop = await world.device();
+  await laptop.goto(`${world.url}#/settings`);
+  laptop.once('dialog', (dialog) => dialog.accept());
+  await laptop.getByLabel('Restore from a backup file').setInputFiles(backup);
+  await open(laptop, world.url, 'Costco');
+  await laptop.getByRole('button', { name: 'Edit' }).click();
+  await laptop.getByRole('button', { name: 'Delete Chicken' }).click();
+  await signIn(laptop, world.url, phone);
+
+  await comeBack(phone);
+  for (const page of [phone, laptop]) {
+    await open(page, world.url, 'Costco');
+    await expect(names(page)).toHaveText(['Sweet corn', 'Chicken']);
+    await expect(box(page, 'Chicken')).toBeChecked();
+    await page.goto(world.url);
+    await expect(names(page)).toHaveText(['Costco', 'Packing']);
+  }
+});
+
+test('a second tab open during the first sign-in does not double a list', async ({ world }) => {
+  const phone = await world.device();
+  await makeList(phone, world.url, 'Costco', ['Corn']);
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toContainText('Synced at');
+
+  const laptop = await world.device();
+  await makeList(laptop, world.url, 'Costco', ['Corn', 'Eggs']);
+  const tab = await laptop.context().newPage();
+  await tab.goto(world.url);
+  await signIn(laptop, world.url, phone);
+  await comeBack(tab);
+  await add(tab, 'Packing'); // the old tab saves something of its own
+  await sent(tab, world);
+  await comeBack(phone);
+  await phone.goto(world.url);
+  await expect(names(phone)).toHaveText(['Costco', 'Packing']);
 });
 
 test('passes on renames, a new order and deleted lists', async ({ world }) => {
@@ -302,7 +387,7 @@ test('asks for Face ID only to sign in, and signs out', async ({ world }) => {
   await expect(state(phone)).toContainText('Synced at');
 });
 
-test('changing the setup password signs every device out', async ({ world }) => {
+test('a new setup password signs every device out and stops the old passkeys', async ({ world }) => {
   const phone = await world.device();
   await createPasskey(phone, world.url);
   await expect(state(phone)).toContainText('Synced at');
@@ -312,8 +397,19 @@ test('changing the setup password signs every device out', async ({ world }) => 
   await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
   await phone.reload(); // closing the app does not lose the news
   await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
+
   await phone.getByRole('link', { name: 'Settings' }).click();
-  await expect(phone.getByRole('button', { name: 'Sign in with Face ID' })).toBeVisible();
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('doesn’t know that passkey');
+  await createPasskey(phone, world.url, 'another long password');
+  await expect(state(phone)).toContainText('Synced at');
+});
+
+test('a setup password short enough to guess is not accepted', async ({ world }) => {
+  await world.changePassword('fifteen letters');
+  const answer = await world.call('/register/options', { body: { password: 'fifteen letters' } });
+  expect(answer.status).toBe(503);
+  expect((await answer.json()).error).toContain('at least 16 characters');
 });
 
 test('keeps only what really is lists', async ({ world }) => {
@@ -337,17 +433,57 @@ test('lets nobody in without the setup password, a passkey or a sign-in', async 
   expect((await world.call('/lists', { headers: { authorization: 'Bearer made-up' } })).status).toBe(401);
   expect((await world.call('/lists', { body: { version: 1, lists: [] } })).status).toBe(401);
   expect((await world.call('/signin/options', { body: {}, from: 'https://example.com' })).status).toBe(403);
-  // A passkey can only be added with a challenge that the password bought.
-  expect((await world.call('/register', { body: { id: 'x', response: {} } })).status).toBeGreaterThanOrEqual(400);
-
   // A passkey the service was never told about is turned away.
   await phone.context().credentials.create('localhost');
   await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
   await expect(state(phone)).toContainText('doesn’t know that passkey');
 
-  // Guessing is stopped after ten tries, even with the right password at last.
-  for (let i = 1; i < 10; i++) await world.call('/register/options', { body: { password: `guess ${i}` } });
-  expect((await world.call('/register/options', { body: { password: PASSWORD } })).status).toBe(429);
+});
+
+test('a challenge anyone can ask for cannot make a passkey', async ({ world }) => {
+  const stranger = await world.device();
+  // A stranger's page skips the password and puts an open sign-in challenge into
+  // an otherwise proper request for a new passkey.
+  await stranger.route(`${world.address}/register/options`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.continue();
+    const { challenge } = await (await world.call('/signin/options', { body: {} })).json();
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': world.origin },
+      json: {
+        challenge,
+        rp: { name: 'Checklist', id: 'localhost' },
+        user: { id: 'b3duZXI', name: 'Checklist', displayName: '' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+        excludeCredentials: [],
+      },
+    });
+  });
+  const refused = stranger.waitForResponse((r) => r.url() === `${world.address}/register` && r.request().method() === 'POST');
+  await createPasskey(stranger, world.url, 'no idea');
+  expect((await refused).ok()).toBe(false);
+  expect(await stranger.evaluate(() => localStorage.getItem('checklist-sync'))).toBeNull();
+});
+
+test('strangers cannot get in the way of signing in', async ({ world }) => {
+  for (let i = 0; i < 25; i++) await world.call('/register/options', { body: { password: `guess ${i}` } });
+  const phone = await world.device();
+  const made = phone.waitForRequest((r) => r.url() === `${world.address}/register` && r.method() === 'POST');
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toContainText('Synced at');
+  // A passkey's answer is good once: sent again, it gets nobody a sign-in.
+  expect((await world.call('/register', { body: (await made).postDataJSON() })).ok).toBe(false);
+  phone.once('dialog', (dialog) => dialog.accept());
+  await phone.getByRole('button', { name: 'Sign out of sync' }).click();
+
+  // While the phone is signing in, a stranger asks for challenge after challenge.
+  await phone.route(`${world.address}/signin`, async (route) => {
+    if (route.request().method() === 'POST') {
+      for (let i = 0; i < 25; i++) await world.call('/signin/options', { body: {} });
+    }
+    await route.continue();
+  });
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('Synced at');
 });
 
 test('says when the passkey does not work, and leaves the lists alone', async ({ world }) => {

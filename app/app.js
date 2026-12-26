@@ -216,7 +216,8 @@ $('sync-form').addEventListener('submit', (event) => {
 });
 
 $('sync-signout').addEventListener('click', () => {
-  if (!confirm('Stop syncing on this device? The lists stay on it.')) return;
+  const warning = 'If you sign in again, new lists and items are added, but ticks, renames and deletions made meanwhile are undone.';
+  if (!confirm(`Stop syncing on this device? The lists stay on it. ${warning}`)) return;
   syncProblem = '';
   sync.signOut();
   render();
@@ -425,6 +426,8 @@ addEventListener('hashchange', () => {
 });
 
 render();
+// Another tab of the app changed something. store.js has already taken it in.
+addEventListener('storage', render);
 
 sync.start({
   // New lists must not be drawn over something half typed or waiting for Add.

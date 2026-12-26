@@ -12,7 +12,9 @@ import { merge, valid } from '../app/merge.js';
 
 const MINUTE = 60_000;
 const MAX_BODY = 1_000_000; // far more than lists typed by hand
-const MAX_WRONG = 10; // wrong setup passwords an hour
+// Long enough that it cannot be guessed. So wrong tries are not limited: a limit
+// would let any stranger block the person who has the password.
+const MIN_PASSWORD = 16;
 
 class Refused extends Error {
   constructor(status, message) {
@@ -59,11 +61,16 @@ export class Vault extends DurableObject {
   }
 
   async answer(route, body, request) {
-    const { ORIGIN, SETUP_PASSWORD } = this.env;
-    if (!SETUP_PASSWORD) throw new Refused(503, 'The sync service has no setup password yet.');
+    const { ORIGIN, SETUP_PASSWORD = '' } = this.env;
+    if (SETUP_PASSWORD.length < MIN_PASSWORD) {
+      throw new Refused(503, `The setup password must be at least ${MIN_PASSWORD} characters. Change it in GitHub and publish again.`);
+    }
     const storage = this.ctx.storage;
     const rpID = new URL(ORIGIN).hostname;
-    const passkeys = (await storage.get('passkeys')) ?? [];
+    // Only passkeys made with the present setup password count, so changing it
+    // also stops the passkeys on a lost device.
+    const password = await hash(SETUP_PASSWORD);
+    const passkeys = ((await storage.get('passkeys')) ?? []).filter((passkey) => passkey.password === password);
 
     switch (route) {
       case 'POST /register/options': {
@@ -90,7 +97,7 @@ export class Vault extends DurableObject {
           requireUserVerification: false,
         });
         if (!verified) throw new Refused(401, 'That passkey wasn’t accepted.');
-        await storage.put('passkeys', [...passkeys, registrationInfo.credential]);
+        await storage.put('passkeys', [...passkeys, { ...registrationInfo.credential, password }]);
         return this.signIn();
       }
 
@@ -140,30 +147,30 @@ export class Vault extends DurableObject {
   }
 
   async checkPassword(password) {
-    const { storage } = this.ctx;
-    const now = Date.now();
-    let wrong = await storage.get('wrong');
-    if (!wrong || now - wrong.since > 60 * MINUTE) wrong = { since: now, count: 0 };
-    if (wrong.count >= MAX_WRONG) throw new Refused(429, 'Too many wrong setup passwords. Try again in an hour.');
     // Hashes are compared, so the time taken says nothing about the password.
     if ((await hash(String(password))) !== (await hash(this.env.SETUP_PASSWORD))) {
-      await storage.put('wrong', { ...wrong, count: wrong.count + 1 });
       throw new Refused(401, 'That setup password is wrong.');
     }
   }
 
-  // A challenge is what a passkey signs. Each is good once, for five minutes.
+  // A challenge is what a passkey signs. Each is good once, for five minutes, and
+  // only for what it was asked for. Each is kept by itself, so that strangers
+  // asking for many cannot push out one that is in use.
   async expect(purpose, challenge) {
-    const open = (await this.ctx.storage.get('challenges')) ?? [];
-    const fresh = open.filter((c) => c.until > Date.now()).slice(-19);
-    await this.ctx.storage.put('challenges', [...fresh, { purpose, challenge, until: Date.now() + 5 * MINUTE }]);
+    const { storage } = this.ctx;
+    const open = [...(await storage.list({ prefix: 'challenge:' }))];
+    const expired = open.filter(([, c]) => c.until < Date.now()).map(([key]) => key);
+    // Storage deletes at most 128 at a time.
+    for (let i = 0; i < expired.length; i += 128) await storage.delete(expired.slice(i, i + 128));
+    await storage.put(`challenge:${challenge}`, { purpose, until: Date.now() + 5 * MINUTE });
   }
 
   async take(purpose, challenge) {
-    const open = (await this.ctx.storage.get('challenges')) ?? [];
-    const found = open.find((c) => c.purpose === purpose && c.challenge === challenge && c.until > Date.now());
-    if (found) await this.ctx.storage.put('challenges', open.filter((c) => c !== found));
-    return !!found;
+    const key = `challenge:${challenge}`;
+    const found = await this.ctx.storage.get(key);
+    if (found?.purpose !== purpose || found.until < Date.now()) return false;
+    await this.ctx.storage.delete(key);
+    return true;
   }
 
   // A signed-in device keeps a long random token. Only its hash is kept here,

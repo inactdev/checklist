@@ -62,6 +62,12 @@ const listIn = (next, id) => next.lists.find((list) => list.id === id);
 // The rows of one list, or the lists themselves when listId is null.
 const rows = (next, listId) => (listId === null ? next.lists : listIn(next, listId).items);
 
+// Another tab of the app saved: take its lists, so that this one cannot write old
+// ones back over them.
+addEventListener('storage', (event) => {
+  if (event.key === KEY) data = freeze(complete(load()));
+});
+
 // Whether two names or items are the same thing, however they are capitalized.
 export function same(a, b) {
   const plain = (text) => text.trim().replace(/\s+/g, ' ').replace(/’/g, "'").toLowerCase();
@@ -188,24 +194,34 @@ export function combine(theirs) {
   return changed;
 }
 
-// For a device's first sync: a list here with the same name as one there is the
-// same list, and so are their items with the same words. Without this, two lists
-// typed separately on two devices would show up twice.
+// For a device's first sync after signing in. It only ever adds: what is new here
+// goes to the service, what the service already has stays as it is there, and
+// nothing deleted here is deleted there. A list here with the same name as one
+// there is the same list, and so are their items with the same words.
 export function join(theirs) {
-  const next = structuredClone(data);
-  const known = new Set(ids(next.lists));
+  const mine = structuredClone(data.lists);
+  const known = new Set(ids(mine));
   const free = theirs.lists.filter((list) => !known.has(list.id));
-  for (const list of next.lists) {
-    if (theirs.lists.some((other) => other.id === list.id)) continue;
-    const i = free.findIndex((other) => same(other.name, list.name));
-    if (i < 0) continue;
-    const [other] = free.splice(i, 1);
-    list.id = other.id;
+  for (const list of mine) {
+    let other = theirs.lists.find((there) => there.id === list.id);
+    if (!other) {
+      const i = free.findIndex((there) => same(there.name, list.name));
+      if (i < 0) continue;
+      [other] = free.splice(i, 1);
+      list.id = other.id;
+    }
     const spare = other.items.filter((item) => !known.has(item.id));
     for (const item of list.items) {
-      const j = spare.findIndex((candidate) => same(candidate.text, item.text));
+      const j = spare.findIndex((there) => same(there.text, item.text));
       if (j >= 0) item.id = spare.splice(j, 1)[0].id;
     }
   }
-  save(next);
+  const there = new Set(ids(theirs.lists));
+  const added = mine
+    .map((list) => {
+      const items = list.items.filter((item) => !there.has(item.id));
+      return { ...(theirs.lists.find((other) => other.id === list.id) ?? list), items };
+    })
+    .filter((list) => !there.has(list.id) || list.items.length);
+  save(merge(theirs, { version: 1, lists: added }));
 }

@@ -41,15 +41,21 @@ app syncs nothing and Settings does not mention it.
 
 - In **Settings**, type the setup password and tap **Create passkey**. On your
   other devices tap **Sign in with Face ID**. It asks only when signing in.
-- Lists already on a device are added to the others, not replaced. A list with
-  the same name as one in the service is treated as that list.
+- Signing in only ever adds. Lists and items that are new on that device are
+  added to the others; nothing already synced is changed or deleted. So ticks,
+  renames and deletions made while signed out are undone when you sign in again.
+  A list with the same name as a synced one is treated as that list.
 - When two devices change one list, both changes are kept. For the same item,
   the later change wins, except that a deleted item stays deleted.
 - Restoring a backup file while signed in replaces the lists on every device.
   Something added on another device that this one has not seen yet is kept.
 - An open app looks for changes about every 20 seconds, and when you come back
   to it. With no internet, changes wait and go up later.
-- Changing the setup password, then publishing again, signs every device out.
+- The setup password needs at least 16 characters. It cannot be guessed, so
+  wrong tries are not limited.
+- Changing the setup password, then publishing again, signs every device out and
+  stops the old passkeys. Create a new passkey with the new password. Do this if
+  you lose a device, and remove that device from 1Password too.
 
 The sync service holds your lists, and Cloudflare hosts it. The sign-in is kept
 in the browser's storage, which other pages under the same github.io address
