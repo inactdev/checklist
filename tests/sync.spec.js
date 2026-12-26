@@ -206,7 +206,7 @@ test('adds what a second device already had, instead of replacing it', async ({ 
   }
 });
 
-test('signing in again only adds: nothing synced is deleted or changed', async ({ world }) => {
+test('tidying a signed-out device deletes and undoes nothing elsewhere', async ({ world }) => {
   const { phone, laptop } = await pair(world, ['Corn', 'Chicken']);
   await open(phone, world.url, 'Costco');
   await box(phone, 'Corn').check();
@@ -214,7 +214,7 @@ test('signing in again only adds: nothing synced is deleted or changed', async (
 
   await laptop.goto(`${world.url}#/settings`);
   laptop.once('dialog', (dialog) => {
-    expect(dialog.message()).toContain('are undone');
+    expect(dialog.message()).toContain('comes back');
     dialog.accept();
   });
   await laptop.getByRole('button', { name: 'Sign out of sync' }).click();
@@ -270,6 +270,99 @@ test('a device loaded from an old backup deletes and undoes nothing when it firs
     await page.goto(world.url);
     await expect(names(page)).toHaveText(['Costco', 'Packing']);
   }
+});
+
+test('ticks and renames survive a sign-out nobody chose', async ({ world }) => {
+  const { phone } = await pair(world, ['Corn', 'Chicken', 'Soap', 'Rice']);
+  await open(phone, world.url, 'Costco');
+  // Changes that have not gone up yet when the password is changed elsewhere.
+  await offline(phone, true);
+  await box(phone, 'Corn').check();
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  await phone.getByRole('button', { name: 'Delete Soap' }).click();
+  await phone.getByRole('button', { name: 'Done' }).click();
+  await expect(phone.locator('#sync-note')).toBeHidden();
+  await world.changePassword('another long password');
+  await offline(phone, false);
+  await comeBack(phone);
+  await expect.poll(() => phone.evaluate(() => JSON.parse(localStorage.getItem('checklist-sync')).lost)).toBe(true);
+  // And changes made after being signed out.
+  await box(phone, 'Chicken').check();
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  await phone.getByRole('textbox', { name: 'Name of Corn' }).fill('Sweet corn');
+  await phone.getByRole('button', { name: 'Delete Rice' }).click();
+  await phone.goto(world.url);
+  await expect(phone.locator('#sync-note')).toContainText('Anything you delete before then comes back.');
+
+  await createPasskey(phone, world.url, 'another long password');
+  await expect(state(phone)).toContainText('Synced at');
+  await open(phone, world.url, 'Costco');
+  // Soap was deleted while signed in, so it stays deleted. Rice was not.
+  await expect(names(phone)).toHaveText(['Sweet corn', 'Chicken', 'Rice']);
+  await expect(box(phone, 'Sweet corn')).toBeChecked();
+  await expect(box(phone, 'Chicken')).toBeChecked();
+});
+
+test('changes not yet sent survive a chosen sign-out', async ({ world }) => {
+  // The device that signs in last goes out and back: the stand-in passkey counts
+  // its uses, which 1Password's does not.
+  const { phone: other, laptop: phone } = await pair(world, ['Corn', 'Soap']);
+  await open(phone, world.url, 'Costco');
+  await offline(phone, true);
+  await box(phone, 'Corn').check();
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  await phone.getByRole('button', { name: 'Delete Soap' }).click();
+  await phone.getByRole('link', { name: 'Lists' }).click();
+  await phone.getByRole('link', { name: 'Settings' }).click();
+  phone.once('dialog', (dialog) => dialog.accept());
+  await phone.getByRole('button', { name: 'Sign out of sync' }).click();
+  await offline(phone, false);
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('Synced at');
+  await open(other, world.url, 'Costco');
+  await expect(names(other)).toHaveText(['Corn']);
+  await expect(box(other, 'Corn')).toBeChecked();
+});
+
+test('is not signed in until the lists arrive, and keeps what is ticked meanwhile', async ({ world }) => {
+  const { phone: other, laptop: phone } = await pair(world, ['Corn']);
+  await phone.goto(`${world.url}#/settings`);
+  phone.once('dialog', (dialog) => dialog.accept());
+  await phone.getByRole('button', { name: 'Sign out of sync' }).click();
+  // The passkey gets through, the lists do not.
+  let down = true;
+  await phone.route(`${world.address}/lists`, (route) => (down ? route.abort() : route.continue()));
+  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await expect(state(phone)).toContainText('Nothing is synced yet');
+  await expect(state(phone)).not.toContainText('Changes are kept');
+  await expect(phone.locator('#stored')).toContainText('only on this phone');
+
+  await open(phone, world.url, 'Costco');
+  await box(phone, 'Corn').check();
+  down = false;
+  await comeBack(phone);
+  await sent(phone, world);
+  await expect(box(phone, 'Corn')).toBeChecked();
+  await open(other, world.url, 'Costco');
+  await expect(box(other, 'Corn')).toBeChecked();
+});
+
+test('lets nothing be changed while it is signing in', async ({ world }) => {
+  const phone = await world.device();
+  let answer;
+  const held = new Promise((resolve) => (answer = resolve));
+  await phone.route(`${world.address}/lists`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await createPasskey(phone, world.url);
+  await expect(state(phone)).toHaveText('Signing in…');
+  await expect(phone.getByRole('link', { name: 'Lists' }).click({ timeout: 1000 })).rejects.toThrow();
+  await expect(phone.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  answer();
+  await expect(state(phone)).toContainText('Synced at');
+  await phone.getByRole('link', { name: 'Lists' }).click();
+  await expect(phone.getByRole('heading', { name: 'Lists', exact: true })).toBeVisible();
 });
 
 test('a second tab open during the first sign-in does not double a list', async ({ world }) => {
@@ -336,16 +429,18 @@ test('does not redraw a list that is being edited', async ({ world }) => {
 });
 
 test('restoring a backup replaces the lists on every device, deleted ones too', async ({ world }) => {
-  const { phone, laptop } = await pair(world, ['Corn']);
+  const { phone, laptop } = await pair(world, ['Corn', 'Soap']);
   await phone.goto(`${world.url}#/settings`);
   const download = phone.waitForEvent('download');
   await phone.getByRole('button', { name: 'Save a backup file' }).click();
   const backup = await (await download).path();
 
-  // Then Corn is deleted and something else added.
+  // Then Corn is deleted, Soap renamed and something else added.
   await open(phone, world.url, 'Costco');
   await phone.getByRole('button', { name: 'Edit' }).click();
   await phone.getByRole('button', { name: 'Delete Corn' }).click();
+  await phone.getByRole('textbox', { name: 'Name of Soap' }).fill('Dish soap');
+  await phone.getByRole('button', { name: 'Done' }).click();
   await add(phone, 'Eggs');
   await sent(phone, world);
 
@@ -358,7 +453,7 @@ test('restoring a backup replaces the lists on every device, deleted ones too', 
   await sent(phone, world);
   for (const page of [phone, laptop]) {
     await open(page, world.url, 'Costco');
-    await expect(names(page)).toHaveText(['Corn']);
+    await expect(names(page)).toHaveText(['Corn', 'Soap']);
   }
 });
 
@@ -394,9 +489,9 @@ test('a new setup password signs every device out and stops the old passkeys', a
   await world.changePassword('another long password');
   await phone.goto(world.url);
   await phone.reload();
-  await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
+  await expect(phone.locator('#sync-note')).toContainText('Signed out of sync. Sign in again in Settings.');
   await phone.reload(); // closing the app does not lose the news
-  await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
+  await expect(phone.locator('#sync-note')).toContainText('Signed out of sync. Sign in again in Settings.');
 
   await phone.getByRole('link', { name: 'Settings' }).click();
   await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();

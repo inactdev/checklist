@@ -176,11 +176,14 @@ let signingIn = false;
 
 function renderSync() {
   const inside = sync.signedIn();
+  const tokened = inside || sync.waiting();
   const where = inside ? 'on this device and in your sync service' : 'stored only on this phone';
   $('stored').textContent = `Your lists are ${where}. Save a backup file now and then, and keep it somewhere safe.`;
   $('sync').hidden = !sync.offered;
-  $('sync-out').hidden = inside;
-  $('sync-signout').hidden = !inside;
+  $('sync-out').hidden = tokened;
+  $('sync-signout').hidden = !tokened;
+  // Nothing can be changed during the seconds it takes to sign in.
+  document.body.inert = signingIn;
   $('sync-signin').disabled = $('sync-form').querySelector('button').disabled = signingIn;
   $('sync-state').textContent = signingIn ? 'Signing in…' : syncProblem || sync.status();
   // Being signed out without asking to be is worth saying on the first screen too.
@@ -216,7 +219,7 @@ $('sync-form').addEventListener('submit', (event) => {
 });
 
 $('sync-signout').addEventListener('click', () => {
-  const warning = 'If you sign in again, new lists and items are added, but ticks, renames and deletions made meanwhile are undone.';
+  const warning = 'Changes not sent yet go when you sign in again. Anything you delete while signed out comes back then.';
   if (!confirm(`Stop syncing on this device? The lists stay on it. ${warning}`)) return;
   syncProblem = '';
   sync.signOut();
@@ -405,7 +408,7 @@ $('restore').addEventListener('change', async () => {
   const lists = (n) => (n === 1 ? '1 list' : `${n} lists`);
   const where = sync.signedIn() ? 'on every device' : 'on this phone';
   if (!confirm(`Replace what is ${where} (${lists(store.lists().length)}) with the backup (${lists(backup.lists.length)})?`)) return;
-  store.restore(backup);
+  store.restore(backup, sync.signedIn());
   $('message').textContent = `Restored ${lists(backup.lists.length)}.`;
 });
 

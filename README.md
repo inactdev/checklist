@@ -41,18 +41,23 @@ app syncs nothing and Settings does not mention it.
 
 - In **Settings**, type the setup password and tap **Create passkey**. On your
   other devices tap **Sign in with Face ID**. It asks only when signing in.
-- Signing in only ever adds. Lists and items that are new on that device are
-  added to the others; nothing already synced is changed or deleted. So ticks,
-  renames and deletions made while signed out are undone when you sign in again.
-  A list with the same name as a synced one is treated as that list.
+- What you tick, rename or add on a device is kept when it signs in, even if it
+  did so while signed out. For the same item, the later change wins.
+- What you delete while a device is not signed in comes back when it signs in.
+  A deletion reaches the others only from a signed-in device.
+- A list or item typed separately with the same name as a synced one is taken to
+  be that one, as the synced copy has it.
+- A backup restored on a device that is not signed in does not undo or delete
+  anything synced.
 - When two devices change one list, both changes are kept. For the same item,
   the later change wins, except that a deleted item stays deleted.
 - Restoring a backup file while signed in replaces the lists on every device.
   Something added on another device that this one has not seen yet is kept.
 - An open app looks for changes about every 20 seconds, and when you come back
   to it. With no internet, changes wait and go up later.
-- The setup password needs at least 16 characters. It cannot be guessed, so
-  wrong tries are not limited.
+- Let 1Password make the setup password. Wrong tries are not limited, so a
+  made-up one could be guessed; a random one of 16 characters or more cannot.
+  The service refuses anything shorter.
 - Changing the setup password, then publishing again, signs every device out and
   stops the old passkeys. Create a new passkey with the new password. Do this if
   you lose a device, and remove that device from 1Password too.

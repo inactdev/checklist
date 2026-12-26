@@ -9,11 +9,13 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { merge, valid } from '../app/merge.js';
+import * as challenges from './challenges.js';
 
 const MINUTE = 60_000;
 const MAX_BODY = 1_000_000; // far more than lists typed by hand
-// Long enough that it cannot be guessed. So wrong tries are not limited: a limit
-// would let any stranger block the person who has the password.
+// A random password this long, such as 1Password makes, cannot be guessed. So
+// wrong tries are not limited: a limit would let any stranger block the person
+// who has the password.
 const MIN_PASSWORD = 16;
 
 class Refused extends Error {
@@ -84,14 +86,14 @@ export class Vault extends DurableObject {
           excludeCredentials: passkeys.map(({ id, transports }) => ({ id, transports })),
           authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
         });
-        await this.expect('register', options.challenge);
+        await challenges.expect(storage, 'register', options.challenge);
         return options;
       }
 
       case 'POST /register': {
         const { verified, registrationInfo } = await verifyRegistrationResponse({
           response: body,
-          expectedChallenge: (challenge) => this.take('register', challenge),
+          expectedChallenge: (challenge) => challenges.take(storage, 'register', challenge),
           expectedOrigin: ORIGIN,
           expectedRPID: rpID,
           requireUserVerification: false,
@@ -103,7 +105,7 @@ export class Vault extends DurableObject {
 
       case 'POST /signin/options': {
         const options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred' });
-        await this.expect('signin', options.challenge);
+        await challenges.expect(storage, 'signin', options.challenge);
         return options;
       }
 
@@ -112,7 +114,7 @@ export class Vault extends DurableObject {
         if (!passkey) throw new Refused(401, 'The service doesn’t know that passkey. Create a new one with your setup password.');
         const { verified, authenticationInfo } = await verifyAuthenticationResponse({
           response: body,
-          expectedChallenge: (challenge) => this.take('signin', challenge),
+          expectedChallenge: (challenge) => challenges.take(storage, 'signin', challenge),
           expectedOrigin: ORIGIN,
           expectedRPID: rpID,
           credential: passkey,
@@ -151,26 +153,6 @@ export class Vault extends DurableObject {
     if ((await hash(String(password))) !== (await hash(this.env.SETUP_PASSWORD))) {
       throw new Refused(401, 'That setup password is wrong.');
     }
-  }
-
-  // A challenge is what a passkey signs. Each is good once, for five minutes, and
-  // only for what it was asked for. Each is kept by itself, so that strangers
-  // asking for many cannot push out one that is in use.
-  async expect(purpose, challenge) {
-    const { storage } = this.ctx;
-    const open = [...(await storage.list({ prefix: 'challenge:' }))];
-    const expired = open.filter(([, c]) => c.until < Date.now()).map(([key]) => key);
-    // Storage deletes at most 128 at a time.
-    for (let i = 0; i < expired.length; i += 128) await storage.delete(expired.slice(i, i + 128));
-    await storage.put(`challenge:${challenge}`, { purpose, until: Date.now() + 5 * MINUTE });
-  }
-
-  async take(purpose, challenge) {
-    const key = `challenge:${challenge}`;
-    const found = await this.ctx.storage.get(key);
-    if (found?.purpose !== purpose || found.until < Date.now()) return false;
-    await this.ctx.storage.delete(key);
-    return true;
   }
 
   // A signed-in device keeps a long random token. Only its hash is kept here,

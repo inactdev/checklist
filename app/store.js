@@ -159,8 +159,10 @@ export function remove(listId, index) {
   });
 }
 
-// Puts a backup, as returned by parse, in place of everything.
-export function restore(backup) {
+// Puts a backup, as returned by parse, in place of everything. With `synced`, it
+// replaces the lists on every device; without, what is in it counts as older than
+// anything the sync service has.
+export function restore(backup, synced) {
   change((next) => {
     const wanted = complete({ version: 1, lists: backup.lists.map(({ id, name, items }) => ({
       id,
@@ -173,7 +175,7 @@ export function restore(backup) {
       // Something deleted stays deleted on other devices, so it returns as new.
       const revive = (entry, fields) => {
         if (Object.hasOwn(next.gone, entry.id)) entry.id = newId();
-        for (const field of fields) set(entry, field, entry[field]);
+        if (synced) for (const field of fields) set(entry, field, entry[field]);
       };
       list.pos = i;
       revive(list, ['name', 'pos']);
@@ -194,11 +196,11 @@ export function combine(theirs) {
   return changed;
 }
 
-// For a device's first sync after signing in. It only ever adds: what is new here
-// goes to the service, what the service already has stays as it is there, and
-// nothing deleted here is deleted there. A list here with the same name as one
-// there is the same list, and so are their items with the same words.
-export function join(theirs) {
+// For a device's first sync after signing in. What was ticked, renamed or added
+// here is kept, and for the same item the later change wins. A deletion is passed
+// on only if it was made before `until`, when this device last stopped syncing:
+// one made while not syncing never deletes anything elsewhere.
+export function join(theirs, until = 0) {
   const mine = structuredClone(data.lists);
   const known = new Set(ids(mine));
   const free = theirs.lists.filter((list) => !known.has(list.id));
@@ -207,21 +209,19 @@ export function join(theirs) {
     if (!other) {
       const i = free.findIndex((there) => same(there.name, list.name));
       if (i < 0) continue;
+      // Typed separately, but the same list: it stays as the service has it.
       [other] = free.splice(i, 1);
-      list.id = other.id;
+      Object.assign(list, { ...other, items: list.items });
     }
     const spare = other.items.filter((item) => !known.has(item.id));
-    for (const item of list.items) {
-      const j = spare.findIndex((there) => same(there.text, item.text));
-      if (j >= 0) item.id = spare.splice(j, 1)[0].id;
-    }
+    // The same for an item: the one the service has stands for both.
+    list.items = list.items.filter((item) => {
+      if (other.items.some((there) => there.id === item.id)) return true;
+      const i = spare.findIndex((there) => same(there.text, item.text));
+      if (i >= 0) spare.splice(i, 1);
+      return i < 0;
+    });
   }
-  const there = new Set(ids(theirs.lists));
-  const added = mine
-    .map((list) => {
-      const items = list.items.filter((item) => !there.has(item.id));
-      return { ...(theirs.lists.find((other) => other.id === list.id) ?? list), items };
-    })
-    .filter((list) => !there.has(list.id) || list.items.length);
-  save(merge(theirs, { version: 1, lists: added }));
+  const gone = Object.fromEntries(Object.entries(data.gone).filter(([, time]) => time <= until));
+  save(merge(theirs, { version: 1, lists: mine, gone }));
 }
