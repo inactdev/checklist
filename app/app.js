@@ -155,8 +155,8 @@ $('add').addEventListener('submit', (event) => {
     return;
   }
   const pieces = split(text);
-  if (pieces.length === 1) addItems(list.id, pieces);
-  if (pieces.length < 2) return;
+  // With nothing to split, the line is added exactly as typed, "and" and all.
+  if (pieces.length < 2) return addItems(list.id, [{ text }]);
   // The line stays in the box until the yes, so Cancel gives it back.
   pending = pieces;
   render();

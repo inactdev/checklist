@@ -315,6 +315,14 @@ test('adds a single item at once, and never splits a list name', async ({ page, 
   await expect(page.locator('#preview')).toBeHidden();
 });
 
+test('adds a line with nothing to split exactly as typed', async ({ page, app }) => {
+  await makeList(page, 'Films', []);
+  const titles = ['And Then There Were None', 'And', 'Now and'];
+  for (const title of titles) await add(page, title);
+  await expect(names(page)).toHaveText(titles);
+  await expect(page.locator('#preview')).toBeHidden();
+});
+
 test('takes a long dictated line whole', async ({ page, app }) => {
   await makeList(page, 'Packing', []);
   const items = Array.from({ length: 40 }, (_, i) => `thing number ${i}`);
@@ -392,6 +400,25 @@ test('only the store can change the lists, and it saves every change', async ({ 
   });
   expect(results.filter(([, ok]) => !ok)).toEqual([]);
   expect(results).toHaveLength(12);
+});
+
+test('keeps a change only once it is saved', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  const after = await page.evaluate(async () => {
+    const store = await import('./store.js');
+    // As when the phone has no room left.
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+    let error = null;
+    try {
+      store.addItems(store.lists()[0].id, ['Socks']);
+    } catch ({ message }) {
+      error = message;
+    }
+    return { error, items: store.lists()[0].items.map((item) => item.text) };
+  });
+  expect(after).toEqual({ error: 'full', items: ['Passport'] });
 });
 
 test('has what iPhone needs for the Home Screen', async ({ page, app }) => {
