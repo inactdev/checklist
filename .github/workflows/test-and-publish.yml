@@ -22,9 +22,35 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm test
 
+  # The sync service goes first, because the app is told its address.
+  service:
+    needs: test
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Holds the secrets, and is limited to master in the repository settings.
+    environment: service
+    concurrency:
+      group: service
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Publish the sync service, once it has been set up
+        id: deploy
+        run: bash service/deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SETUP_PASSWORD: ${{ secrets.SETUP_PASSWORD }}
+
   # Only what is on master and passed the tests reaches the phone.
   publish:
-    needs: test
+    needs: [test, service]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
@@ -38,10 +64,16 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - name: Stamp the version so phones download the new files
+      # The version includes the service's address: setting the service up and
+      # publishing the same commit again has to reach phones too.
+      - name: Stamp the service's address and a version, so phones download the new files
+        env:
+          SERVICE: ${{ needs.service.outputs.url }}
         run: |
-          sed -i "s/const VERSION = 'dev'/const VERSION = '$GITHUB_SHA'/" app/sw.js
-          grep -q "const VERSION = '$GITHUB_SHA'" app/sw.js
+          sed -i "s|const SERVICE = ''|const SERVICE = '$SERVICE'|" app/config.js
+          grep -qF "const SERVICE = '$SERVICE'" app/config.js
+          sed -i "s|const VERSION = 'dev'|const VERSION = '$GITHUB_SHA $SERVICE'|" app/sw.js
+          grep -qF "const VERSION = '$GITHUB_SHA $SERVICE'" app/sw.js
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app

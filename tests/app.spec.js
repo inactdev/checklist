@@ -296,7 +296,7 @@ test('only the store can change the lists, and it saves every change', async ({ 
     const results = [];
     // After each change, what the store hands out has to be what is saved.
     const check = (name) =>
-      results.push([name, localStorage.getItem('checklist') === JSON.stringify({ version: 1, lists: store.lists() })]);
+      results.push([name, localStorage.getItem('checklist') === JSON.stringify(store.everything())]);
     const id = store.addList('Packing');
     check('addList');
     store.addItem(id, 'Passport');
