@@ -46,9 +46,10 @@ app syncs nothing and Settings does not mention it.
 - When two devices change one list, both changes are kept. For the same item,
   the later change wins, except that a deleted item stays deleted.
 - Restoring a backup file while signed in replaces the lists on every device.
+  Something added on another device that this one has not seen yet is kept.
 - An open app looks for changes about every 20 seconds, and when you come back
   to it. With no internet, changes wait and go up later.
-- Changing the setup password signs every device out.
+- Changing the setup password, then publishing again, signs every device out.
 
 The sync service holds your lists, and Cloudflare hosts it. The sign-in is kept
 in the browser's storage, which other pages under the same github.io address
