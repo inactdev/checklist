@@ -376,3 +376,70 @@ test('saves every app file for offline use', async ({ app }) => {
   const worker = await readFile(new URL('sw.js', root), 'utf8');
   for (const file of files.filter((f) => f !== 'sw.js')) expect(worker).toContain(`'${file}'`);
 });
+
+// A list too long for the screen: Item 1 to Item 30.
+async function longList(page) {
+  const items = Array.from({ length: 30 }, (_, i) => ({ text: `Item ${i + 1}`, done: false }));
+  await page.evaluate(
+    (data) => localStorage.setItem('checklist', data),
+    JSON.stringify({ version: 1, lists: [{ id: 'long', name: 'Costco', items }] }),
+  );
+  await page.goto(`${page.url()}#/list/long`);
+  await page.reload(); // the lists are read when the app opens
+  await expect(names(page)).toHaveCount(30);
+}
+
+// The test browsers have no on-screen keyboard. This reports what an iPhone does
+// when one comes up: less of the page can be seen, and the page is no shorter.
+const seen = (page, height) =>
+  page.evaluate((height) => {
+    if (height) Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => height });
+    else delete visualViewport.height;
+    visualViewport.dispatchEvent(new Event('resize'));
+  }, height);
+
+test('keeps the title, the newest items and the New item box above the keyboard', async ({ page, app }) => {
+  await longList(page);
+  const input = page.locator('#add-input');
+  const bottom = async (locator) => {
+    const { y, height } = await locator.boundingBox();
+    return y + height;
+  };
+  const full = page.viewportSize().height;
+  const title = page.getByRole('heading', { name: 'Costco' });
+  await expect(title).toBeInViewport({ ratio: 0.98 });
+  await expect(input).toBeInViewport({ ratio: 0.98 });
+
+  await input.focus();
+  await seen(page, 420);
+  expect(await bottom(input)).toBeLessThanOrEqual(420);
+  await expect(title).toBeInViewport({ ratio: 0.98 });
+  // The end of the list is showing, directly above the box.
+  const last = () => page.locator('#rows li').last();
+  await expect(last()).toBeInViewport({ ratio: 0.98 });
+  expect(await bottom(last())).toBeLessThanOrEqual((await input.boundingBox()).y);
+
+  for (const item of ['Soap', 'Foil']) {
+    await input.fill(item);
+    await input.press('Enter');
+    await expect(last()).toHaveText(item);
+    await expect(last()).toBeInViewport({ ratio: 0.98 });
+    expect(await bottom(last())).toBeLessThanOrEqual((await input.boundingBox()).y);
+    await expect(title).toBeInViewport({ ratio: 0.98 });
+  }
+
+  // With the keyboard gone, the box is back at the bottom of the screen.
+  await input.blur();
+  await seen(page, null);
+  expect(await bottom(input)).toBeGreaterThan(full - 60);
+});
+
+test('the talking box has room for all of its hint', async ({ page, app }) => {
+  await makeList(page, 'Packing', []);
+  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
+  const height = async () => (await talkBox.boundingBox()).height;
+  const empty = await height();
+  // The hint typed in as words shows how much room it takes.
+  await talkBox.fill(await talkBox.getAttribute('placeholder'));
+  expect(empty).toBeGreaterThanOrEqual(await height());
+});

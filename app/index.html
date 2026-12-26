@@ -45,11 +45,6 @@
     <ul id="rows"></ul>
     <p id="empty"></p>
 
-    <form id="add">
-      <input id="add-input" autocomplete="off" enterkeyhint="done" maxlength="200">
-      <button>Add</button>
-    </form>
-
     <button id="reset" type="button">Reset</button>
 
     <section id="settings">
@@ -72,5 +67,11 @@
       <button id="key-remove" type="button">Remove key</button>
     </section>
   </main>
+
+  <!-- Outside main, so that it stays at the bottom while the list scrolls. -->
+  <form id="add">
+    <input id="add-input" autocomplete="off" enterkeyhint="done" maxlength="200">
+    <button>Add</button>
+  </form>
 </body>
 </html>

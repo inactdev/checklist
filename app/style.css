@@ -27,15 +27,44 @@
   display: none !important;
 }
 
+/* The screen is in three parts: the title stays at the top and the New item box
+   at the bottom, and only what is between them scrolls. --height and --top are
+   set by app.js while the keyboard is up. */
 body {
+  position: fixed;
+  top: var(--top, 0);
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  height: var(--height, 100dvh);
   margin: 0 auto;
   max-width: 34rem;
-  padding: env(safe-area-inset-top) max(1rem, env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom))
-    max(1rem, env(safe-area-inset-left));
+  padding-top: env(safe-area-inset-top);
   background: var(--bg);
   color: var(--text);
   font: 17px/1.35 -apple-system, system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+header,
+main,
+#add {
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 1rem;
+}
+
+/* With no New item box under it, the end has to clear the bottom of the phone. */
+main:has(+ #add[hidden]) {
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom));
 }
 
 nav {
@@ -176,10 +205,12 @@ button:disabled {
   opacity: 0.35;
 }
 
+/* The space for the home bar is dropped while the keyboard covers it. */
 #add {
   display: flex;
   gap: 0.5rem;
-  margin: 1rem 0;
+  padding-top: 0.5rem;
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom) - (100lvh - var(--height, 100lvh)));
 }
 
 #add input {
@@ -211,6 +242,9 @@ select {
 textarea {
   field-sizing: content;
   resize: none;
+  /* Room for the hint's two lines: an empty box that fits what is typed does
+     not make room for the hint by itself. */
+  min-height: calc(2lh + 1.2rem + 2px);
 }
 
 #talk button {
