@@ -295,8 +295,13 @@ textarea {
   margin-top: 1rem;
 }
 
-#sync-form button {
-  margin-top: 0.5rem;
+#sync h3 {
+  margin: 1rem 0 0;
+  font-size: 1.05rem;
+}
+
+#sync-back {
+  background: none;
 }
 
 #preview-name,
@@ -307,6 +312,7 @@ textarea {
 }
 
 #sync-signin,
+#sync-form button,
 #preview-add,
 #talk button {
   background: var(--accent);

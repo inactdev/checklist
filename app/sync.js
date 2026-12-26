@@ -143,7 +143,7 @@ async function passkey(kind, options) {
             },
           });
   } catch (error) {
-    throw new Error(passkeyProblem(error));
+    throw Object.assign(new Error(passkeyProblem(error)), { alreadyMade: error.name === 'InvalidStateError' });
   }
   const { response } = credential;
   const names =

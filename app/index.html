@@ -61,13 +61,27 @@
         <div id="sync-out">
           <p>Sign in to see the same lists on your other devices. What you have added or ticked here goes to them. Anything
             deleted here while signed out comes back.</p>
-          <button id="sync-signin" type="button">Sign in with Face ID</button>
-          <p>The first time, type your setup password to create the passkey.</p>
-          <form id="sync-form">
-            <input id="sync-password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"
-              aria-label="Setup password" placeholder="Setup password">
-            <button>Create passkey</button>
-          </form>
+          <!-- One question first, then only what that answer needs. -->
+          <div id="sync-question">
+            <h3>Have you set this up before, on this or another device?</h3>
+            <button id="sync-yes" type="button">Yes</button>
+            <button id="sync-no" type="button">No, this is the first time</button>
+          </div>
+          <div id="sync-again">
+            <p>1Password or Apple’s Passwords already has your passkey. Face ID opens it, so you don’t need the setup
+              password.</p>
+            <button id="sync-signin" type="button">Sign in with Face ID</button>
+          </div>
+          <div id="sync-first">
+            <p>Type your setup password once to create a passkey: a sign-in that 1Password or Apple’s Passwords keeps for
+              you. After that, Face ID is all you need, on this and your other devices.</p>
+            <form id="sync-form">
+              <input id="sync-password" type="password" autocomplete="current-password" autocapitalize="off"
+                spellcheck="false" aria-label="Setup password" placeholder="Setup password">
+              <button>Create passkey</button>
+            </form>
+          </div>
+          <button id="sync-back" type="button">Back</button>
         </div>
         <button id="sync-signout" type="button">Sign out of sync</button>
         <p id="sync-state" aria-live="polite"></p>

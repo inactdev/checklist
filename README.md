@@ -39,17 +39,19 @@ store.
 This needs a free sync service of your own on Cloudflare. Until it is set up, the
 app syncs nothing and Settings does not mention it.
 
-- In **Settings**, type the setup password and tap **Create passkey**. On your
-  other devices tap **Sign in with Face ID**. It asks only when signing in.
+- **Settings** first asks **Have you set this up before?** The first time,
+  answer **No**, type the setup password and tap **Create passkey**. 1Password or
+  Apple's Passwords keeps the passkey. After that, on any of your devices, answer
+  **Yes** and tap **Sign in with Face ID**. It asks only when signing in.
 - What you tick, rename or add on a device is kept when it signs in, even if it
   did so while signed out. For the same item, the later change wins.
 - What you delete while a device is not signed in comes back when it signs in.
   A deletion reaches the others only from a signed-in device.
 - A list or item typed separately with the same name as a synced one is taken to
   be that one, as the synced copy has it.
-- A backup restored on a device that is not signed in does not delete anything
-  synced. At sign-in, its ticks and renames win only if they are later. Those
-  with no recorded time, as in older backups, give way to the synced ones.
+- A backup restored on a device that is not signed in cannot override or delete
+  anything synced: at sign-in, the synced ticks, names and order stand. To make a
+  backup win, sign in first and then restore it.
 - When two devices change one list, both changes are kept. For the same item,
   the later change wins, except that a deleted item stays deleted.
 - Restoring a backup file while signed in replaces the lists on every device.
