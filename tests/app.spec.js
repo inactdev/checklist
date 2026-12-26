@@ -478,10 +478,17 @@ test('sideways with the keyboard up, the list and the talking box still have roo
   await expect(talkBox).toBeInViewport({ ratio: 0.98 });
   expect(await bottomOf(talkBox)).toBeLessThanOrEqual(190);
 
+  // With no key saved, a tap that lands on Show items says so.
+  await page.getByRole('button', { name: 'Show items' }).click();
+  await expect(page.getByRole('status')).toContainText('needs your Claude key');
+
   await talkBox.blur();
   await seen(page, null);
   await expect(title).toBeVisible();
-  await expect(page.locator('#add-input')).toBeVisible();
+  // The New item box is back, and stays when it is the one in use.
+  await page.locator('#add-input').focus();
+  await seen(page, 190);
+  await twoNewestShow(page);
 });
 
 test('a very long list name does not push the list off the screen', async ({ page, app }) => {

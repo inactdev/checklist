@@ -200,6 +200,13 @@ function fit() {
   }
 }
 
+// Whether the talking box was the last text box used; CSS then drops the New
+// item box where room is short. It stays so until another box is used: bringing
+// it back as the talking box loses focus would cover Show items mid-tap.
+addEventListener('focusin', () => {
+  if (typing()) document.body.classList.toggle('talking', document.activeElement === $('talk-input'));
+});
+
 view.addEventListener('scroll', fit);
 view.addEventListener('resize', () => {
   fit();
