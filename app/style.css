@@ -82,12 +82,13 @@ main:has(+ #add[hidden]) {
   }
 }
 
-/* From iOS 26, an app opened from the Home Screen has its top blurred, down over
-   the top buttons. An iPhone leaves the blur off if a fixed or sticky box with
-   its own background lies across the top of the screen, so the header is one. */
+/* From iOS 26, the top of an app opened from the Home Screen is blurred. Before
+   iOS 27.3, where Apple says it fixed an overly strong blur, it can reach down
+   over the top buttons. An iPhone leaves the blur off if a fixed or sticky box
+   with its own background lies across the top of the screen, so the header is
+   one. It needs no offset: it only has to count as sticky, and nothing moves. */
 header {
   position: sticky;
-  top: 0;
   background: var(--bg);
 }
 
