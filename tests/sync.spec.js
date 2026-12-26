@@ -369,7 +369,9 @@ test('without the service set up, offers no sync and calls nothing', async ({ br
   const context = await browser.newContext({ serviceWorkers: 'block' });
   const page = await context.newPage();
   const elsewhere = [];
-  page.on('request', (request) => request.url().startsWith(app.url) || elsewhere.push(request.url()));
+  // By origin: iPhone's engine loads its own player icons as blob: addresses of the page.
+  const own = new URL(app.url).origin;
+  page.on('request', (request) => new URL(request.url()).origin === own || elsewhere.push(request.url()));
   await makeList(page, app.url, 'Costco', ['Corn']);
   await page.goto(`${app.url}#/settings`);
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
