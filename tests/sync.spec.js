@@ -75,7 +75,7 @@ async function makeList(page, url, name, items) {
 // Signs in as someone who has set this up before, from the question in Settings.
 async function faceID(page) {
   await page.getByRole('button', { name: 'Yes' }).click();
-  await page.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await page.getByRole('button', { name: 'Sign in with Face ID or Touch ID' }).click();
 }
 
 async function createPasskey(page, url, password = PASSWORD) {
@@ -546,7 +546,7 @@ test('restoring a backup replaces the lists on every device, deleted ones too', 
   }
 });
 
-test('asks for Face ID only to sign in, and signs out', async ({ world }) => {
+test('asks for the passkey only to sign in, and signs out', async ({ world }) => {
   const phone = await world.device();
   await createPasskey(phone, world.url);
   await expect(state(phone)).toContainText('Synced at');
@@ -578,20 +578,20 @@ test('asks one question before showing how to sign in', async ({ world }) => {
   const password = phone.getByLabel('Setup password');
   const asks = async () => {
     await expect(phone.getByRole('heading', { name: 'Have you set this up before' })).toBeVisible();
-    for (const hidden of [button('Sign in with Face ID'), button('Create passkey'), password, button('Back')]) {
+    for (const hidden of [button('Sign in with Face ID or Touch ID'), button('Create passkey'), password, button('Back')]) {
       await expect(hidden).toBeHidden();
     }
   };
 
   await asks();
   await button('Yes').click();
-  await expect(button('Sign in with Face ID')).toBeVisible();
+  await expect(button('Sign in with Face ID or Touch ID')).toBeVisible();
   await expect(password).toBeHidden();
   await button('Back').click();
   await asks();
   await button('No, this is the first time').click();
   await expect(password).toBeVisible();
-  await expect(button('Sign in with Face ID')).toBeHidden();
+  await expect(button('Sign in with Face ID or Touch ID')).toBeHidden();
 
   // Another visit to Settings starts from the question again.
   await phone.getByRole('link', { name: 'Lists' }).click();
@@ -608,7 +608,7 @@ test('asks one question before showing how to sign in', async ({ world }) => {
   await asks();
 });
 
-test('offers Face ID when the passkey is already there', async ({ world }) => {
+test('offers to sign in when the passkey is already there', async ({ world }) => {
   const phone = await world.device();
   await phone.goto(`${world.url}#/settings`);
   // What a passkey app answers when asked to make one it already has.
@@ -621,7 +621,7 @@ test('offers Face ID when the passkey is already there', async ({ world }) => {
   await phone.getByLabel('Setup password').fill(PASSWORD);
   await phone.getByRole('button', { name: 'Create passkey' }).click();
   await expect(state(phone)).toContainText('There is already a passkey');
-  await expect(phone.getByRole('button', { name: 'Sign in with Face ID' })).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Sign in with Face ID or Touch ID' })).toBeVisible();
 });
 
 test('a new setup password signs every device out and stops the old passkeys', async ({ world }) => {

@@ -42,7 +42,8 @@ app syncs nothing and Settings does not mention it.
 - **Settings** first asks **Have you set this up before?** The first time,
   answer **No**, type the setup password and tap **Create passkey**. 1Password or
   Apple's Passwords keeps the passkey. After that, on any of your devices, answer
-  **Yes** and tap **Sign in with Face ID**. It asks only when signing in.
+  **Yes** and tap **Sign in with Face ID or Touch ID**. It asks only
+  when signing in.
 - What you tick, rename or add on a device is kept when it signs in, even if it
   did so while signed out. For the same item, the later change wins.
 - What you delete while a device is not signed in comes back when it signs in.

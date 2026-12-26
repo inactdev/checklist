@@ -210,7 +210,7 @@ async function signIn(how) {
   } catch (error) {
     syncProblem = error.message;
     // Shows the step that can put it right: a passkey the service no longer
-    // knows needs a new one, and one that is already there only needs Face ID.
+    // knows needs a new one, and one that is already there only needs signing in.
     if (how === sync.signIn && error.status === 401) setUpBefore = false;
     if (error.alreadyMade) setUpBefore = true;
   }
