@@ -82,6 +82,15 @@ main:has(+ #add[hidden]) {
   }
 }
 
+/* From iOS 26, an app opened from the Home Screen has its top blurred, down over
+   the top buttons. An iPhone leaves the blur off if a fixed or sticky box with
+   its own background lies across the top of the screen, so the header is one. */
+header {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
 nav {
   display: flex;
   justify-content: space-between;

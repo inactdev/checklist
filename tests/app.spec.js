@@ -517,3 +517,29 @@ test('a list opens at its top, however far down the screen before it was', async
   await expect(page.getByRole('heading', { name: 'List 30' })).toBeVisible();
   await expect(page.locator('#rows li').first()).toBeInViewport({ ratio: 0.98 });
 });
+
+// The tests cannot draw the iPhone's blur, so this looks for what the iPhone
+// looks for before leaving it off: from a point at the top of the screen, the
+// first fixed or sticky box must be as wide as the screen and have a background.
+test('every screen has a solid bar at the top, so an iPhone does not blur the buttons', async ({ page, app }) => {
+  const bar = () =>
+    page.evaluate(() => {
+      let node = document.elementFromPoint(innerWidth / 2, 4);
+      while (node && !['fixed', 'sticky'].includes(getComputedStyle(node).position)) node = node.parentElement;
+      return node && { tag: node.localName, short: innerWidth - node.offsetWidth, color: getComputedStyle(node).backgroundColor };
+    });
+  const solid = { tag: 'header', short: 0, color: 'rgb(242, 242, 247)' };
+
+  expect(await bar()).toEqual(solid);
+  await makeList(page, 'Packing', ['Socks']);
+  expect(await bar()).toEqual(solid);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  expect(await bar()).toEqual(solid);
+  await toLists(page);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  expect(await bar()).toEqual(solid);
+  await page.getByRole('link', { name: 'Microphone test' }).click();
+  await expect(page.getByRole('heading', { name: 'Microphone test' })).toBeVisible();
+  expect(await bar()).toEqual(solid);
+});
