@@ -11,6 +11,7 @@ const FILES = [
   'app.js',
   'store.js',
   'claude.js',
+  'mic.js',
   'manifest.webmanifest',
   'icons/icon-180.png',
   'icons/icon-192.png',

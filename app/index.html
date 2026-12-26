@@ -26,6 +26,13 @@
   </header>
 
   <main>
+    <section id="mic" hidden>
+      <p>Records your voice and plays it back, to check that this works on your phone. Nothing is sent or saved.</p>
+      <button id="mic-button" type="button">Record</button>
+      <p id="mic-message" role="status"></p>
+      <audio id="mic-player" controls hidden></audio>
+    </section>
+
     <form id="talk">
       <textarea id="talk-input" rows="3" maxlength="2000" aria-label="Say what to add"
         placeholder="Tap the keyboard’s microphone and say what to add"></textarea>
@@ -59,6 +66,7 @@
         <input id="restore" type="file" accept=".json,application/json">
       </label>
       <p id="message" role="status"></p>
+      <a class="button" href="#/mic">Microphone test</a>
 
       <h2>Adding by talking</h2>
       <p>What you say and the names of your lists are sent to Claude, made by Anthropic. It needs the internet and your own

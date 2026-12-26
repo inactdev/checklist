@@ -266,3 +266,17 @@ textarea {
   width: 1px;
   height: 1px;
 }
+
+a.button {
+  text-decoration: none;
+}
+
+#mic button {
+  width: 100%;
+  background: var(--accent);
+  color: #fff;
+}
+
+#mic audio {
+  width: 100%;
+}
