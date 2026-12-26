@@ -12,11 +12,14 @@ const EVERY = 20_000;
 export const offered = !!SERVICE;
 const saved = () => JSON.parse(localStorage.getItem(KEY) ?? '{}');
 export const signedIn = () => !!saved().token;
+// The service ended this sign-in. It is remembered, so that the app still says
+// so after being closed and opened again.
+export const lost = () => !!saved().lost;
 
 // The app says when it cannot take a new copy, and redraws after one.
 let app = { busy: () => false, lists: () => {}, status: () => {} };
 let message = '';
-export const status = () => message;
+export const status = () => (lost() ? 'Signed out of sync. Sign in again in Settings.' : message);
 
 function say(text) {
   message = text;
@@ -75,8 +78,8 @@ export async function sync() {
   } catch (error) {
     if (stale()) return;
     if (error.status === 401) {
-      localStorage.removeItem(KEY);
-      say('Signed out of sync. Sign in again in Settings.');
+      localStorage.setItem(KEY, JSON.stringify({ lost: true }));
+      say('');
     } else {
       say(error.message);
     }

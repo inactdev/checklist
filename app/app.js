@@ -184,7 +184,7 @@ function renderSync() {
   $('sync-signin').disabled = $('sync-form').querySelector('button').disabled = signingIn;
   $('sync-state').textContent = signingIn ? 'Signing in…' : syncProblem || sync.status();
   // Being signed out without asking to be is worth saying on the first screen too.
-  const lost = !inside && sync.status().startsWith('Signed out');
+  const lost = sync.lost();
   $('sync-note').textContent = lost ? sync.status() : '';
   $('sync-note').hidden = !lost || screen().name !== 'lists';
 }

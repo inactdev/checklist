@@ -310,6 +310,8 @@ test('changing the setup password signs every device out', async ({ world }) => 
   await phone.goto(world.url);
   await phone.reload();
   await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
+  await phone.reload(); // closing the app does not lose the news
+  await expect(phone.locator('#sync-note')).toHaveText('Signed out of sync. Sign in again in Settings.');
   await phone.getByRole('link', { name: 'Settings' }).click();
   await expect(phone.getByRole('button', { name: 'Sign in with Face ID' })).toBeVisible();
 });
