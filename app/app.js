@@ -1,15 +1,25 @@
-import { load, save, parse, newId } from './store.js';
+import * as claude from './claude.js';
+import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
 
-let data = load();
 let editing = false;
+// What Claude found in the talk box, waiting for Add: { target, name, items },
+// where target is a list's id, NEW, or '' while no list is chosen.
+let pending = null;
+// The request to Claude while it is under way.
+let asking = null;
+
+const NEW = 'new';
+// What is in the talk box is kept on the phone, so that a problem, a visit to
+// Settings or closing the app does not lose it.
+const SAID = 'checklist-said';
 
 // The address after "#" says which screen is showing.
 function screen() {
   if (location.hash === '#/settings') return { name: 'settings' };
   const id = location.hash.match(/^#\/list\/(.+)$/)?.[1];
-  const list = data.lists.find((l) => l.id === id);
+  const list = store.lists().find((l) => l.id === id);
   return list ? { name: 'list', list } : { name: 'lists' };
 }
 
@@ -22,36 +32,31 @@ function element(tag, props, ...children) {
 const count = (list) =>
   list.items.length ? `${list.items.filter((i) => i.done).length} of ${list.items.length}` : 'No items';
 
-function commit() {
-  save(data);
-  render();
-}
-
-function move(array, from, to) {
-  array.splice(to, 0, ...array.splice(from, 1));
-  commit();
-}
-
-// A row in Edit mode: rename in place, move up or down, delete.
-function editRow(entry, index, array, field, confirmDelete) {
-  const name = entry[field];
+// A row in Edit mode: rename in place, move up or down, delete. listId is null
+// when the rows are the lists themselves.
+function editRow(entry, index, total, listId) {
+  const name = listId === null ? entry.name : entry.text;
   const input = element('input', { value: name, maxLength: 200, ariaLabel: `Name of ${name}` });
   input.addEventListener('input', () => {
-    entry[field] = input.value.trim() || name; // an emptied box keeps the old name
-    save(data);
+    store.rename(listId, index, input.value.trim() || name); // an emptied box keeps the old name
   });
   const button = (text, label, onclick, disabled = false) =>
     element('button', { type: 'button', textContent: text, ariaLabel: `${label} ${name}`, onclick, disabled });
+  const move = (to) => {
+    store.move(listId, index, to);
+    render();
+  };
   return element(
     'li',
     { className: 'editing' },
     input,
-    button('↑', 'Move up', () => move(array, index, index - 1), index === 0),
-    button('↓', 'Move down', () => move(array, index, index + 1), index === array.length - 1),
+    button('↑', 'Move up', () => move(index - 1), index === 0),
+    button('↓', 'Move down', () => move(index + 1), index === total - 1),
     button('✕', 'Delete', () => {
-      if (confirmDelete && !confirm(confirmDelete(entry))) return;
-      array.splice(array.indexOf(entry), 1);
-      commit();
+      // Read the name again: it may have been edited since this row was drawn.
+      if (listId === null && !confirm(`Delete the list "${store.lists()[index].name}" and everything in it?`)) return;
+      store.remove(listId, index);
+      render();
     }),
   );
 }
@@ -69,44 +74,92 @@ function listRow(list) {
   );
 }
 
-function itemRow(item) {
+function itemRow(listId, item, index) {
   const box = element('input', { type: 'checkbox', checked: item.done });
   box.addEventListener('change', () => {
-    item.done = box.checked;
-    commit();
+    store.setDone(listId, index, box.checked);
+    render();
   });
   return element('li', {}, element('label', {}, box, element('span', { className: 'name', textContent: item.text })));
 }
 
+// A row of what was found, to correct or take out before it is added.
+function previewRow(text, index) {
+  const input = element('input', { value: text, maxLength: 200, ariaLabel: `Item ${index + 1}` });
+  input.addEventListener('input', () => {
+    pending.items[index] = input.value;
+    checkPreview();
+  });
+  const remove = element('button', {
+    type: 'button',
+    textContent: '✕',
+    ariaLabel: `Leave out ${text}`,
+    onclick: () => {
+      pending.items.splice(index, 1);
+      render();
+    },
+  });
+  return element('li', { className: 'editing' }, input, remove);
+}
+
+const newListLabel = () => (pending.name.trim() ? `New list: ${pending.name.trim()}` : 'New list…');
+
+// Add waits for a list and at least one item.
+function checkPreview() {
+  const hasList = pending.target === NEW ? !!pending.name.trim() : !!pending.target;
+  $('preview-add').disabled = !hasList || !pending.items.some((text) => text.trim());
+}
+
+function renderPreview() {
+  $('preview').hidden = !pending;
+  if (!pending) return;
+  $('preview-list').replaceChildren(
+    ...(pending.target ? [] : [new Option('Choose a list…', '')]),
+    ...store.lists().map((list) => new Option(list.name, list.id)),
+    new Option(newListLabel(), NEW),
+  );
+  $('preview-list').value = pending.target;
+  $('preview-name').hidden = pending.target !== NEW;
+  $('preview-name').value = pending.name;
+  $('preview-items').replaceChildren(...pending.items.map(previewRow));
+  checkPreview();
+}
+
 function render() {
   const { name, list } = screen();
-  const entries = name === 'lists' ? data.lists : name === 'list' ? list.items : [];
+  const entries = name === 'lists' ? store.lists() : name === 'list' ? list.items : [];
   if (!entries.length) editing = false;
 
   $('title').textContent = name === 'list' ? list.name : name === 'settings' ? 'Settings' : 'Lists';
   $('progress').textContent = name === 'list' && list.items.length ? count(list) : '';
   $('back').hidden = name === 'lists';
   $('settings-link').hidden = name !== 'lists';
-  $('edit').hidden = !entries.length;
+  // No renaming or deleting while items are on their way to a list.
+  $('edit').hidden = !entries.length || !!pending || !!asking;
   $('edit').textContent = editing ? 'Done' : 'Edit';
 
   $('rows').replaceChildren(
     ...entries.map((entry, index) => {
-      if (!editing) return name === 'lists' ? listRow(entry) : itemRow(entry);
-      return name === 'lists'
-        ? editRow(entry, index, data.lists, 'name', (l) => `Delete the list "${l.name}" and everything in it?`)
-        : editRow(entry, index, list.items, 'text');
+      if (editing) return editRow(entry, index, entries.length, name === 'lists' ? null : list.id);
+      return name === 'lists' ? listRow(entry) : itemRow(list.id, entry, index);
     }),
   );
 
   $('empty').textContent = name === 'lists' ? 'No lists yet. Name your first one below.' : 'Nothing here yet.';
-  $('empty').hidden = name === 'settings' || entries.length > 0;
-  $('add').hidden = name === 'settings' || editing;
+  $('empty').hidden = name === 'settings' || entries.length > 0 || !!pending;
+  $('add').hidden = name === 'settings' || editing || !!pending;
+  $('talk').hidden = name === 'settings' || editing || !!pending;
+  $('talk-input').readOnly = !!asking;
+  $('talk-send').disabled = !!asking;
+  $('talk-send').textContent = asking ? 'Working…' : 'Show items';
   $('add-input').placeholder = name === 'list' ? 'New item' : 'New list';
   $('add-input').ariaLabel = $('add-input').placeholder;
-  $('reset').hidden = name !== 'list' || editing || !list.items.length;
+  renderPreview();
+  $('reset').hidden = name !== 'list' || editing || !!pending || !list.items.length;
   $('reset').disabled = name === 'list' && !list.items.some((i) => i.done);
   $('settings').hidden = name !== 'settings';
+  $('key-state').textContent = claude.key() ? 'A key is saved on this phone.' : 'No key saved yet.';
+  $('key-remove').hidden = !claude.key();
 }
 
 $('add').addEventListener('submit', (event) => {
@@ -116,14 +169,93 @@ $('add').addEventListener('submit', (event) => {
   const { name, list } = screen();
   $('add-input').value = '';
   if (name === 'list') {
-    list.items.push({ text, done: false });
-    commit();
+    store.addItem(list.id, text);
+    render();
   } else {
-    const id = newId();
-    data.lists.push({ id, name: text, items: [] });
-    save(data);
-    location.hash = `#/list/${id}`;
+    location.hash = `#/list/${store.addList(text)}`;
   }
+});
+
+// Shows why talking did not work. What was said stays in the box.
+function say(problem) {
+  $('talk-message').textContent = problem && `${problem} What you said is still here.`;
+}
+
+$('talk-input').value = localStorage.getItem(SAID) ?? '';
+$('talk-input').addEventListener('input', () => {
+  localStorage.setItem(SAID, $('talk-input').value);
+});
+
+$('talk').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const said = $('talk-input').value.trim();
+  if (!said || asking) return;
+  say('');
+  if (!claude.key()) return say('Talking needs your Claude key. Add it in Settings.');
+  if (!navigator.onLine) return say('There’s no internet, and talking needs it.');
+  const request = new AbortController();
+  asking = request;
+  render();
+  try {
+    const { list, items } = await claude.understand(said, store.lists().map((l) => l.name), request);
+    const open = screen().list;
+    const named = list && store.lists().find((l) => store.same(l.name, list));
+    pending = { target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
+  } catch (error) {
+    if (asking !== request) return; // given up: another screen is showing
+    say(error.message);
+  }
+  asking = null;
+  render();
+  if (pending) $('preview').scrollIntoView({ block: 'nearest' });
+});
+
+$('preview-list').addEventListener('change', () => {
+  pending.target = $('preview-list').value;
+  render();
+});
+
+$('preview-name').addEventListener('input', () => {
+  pending.name = $('preview-name').value;
+  $('preview-list').selectedOptions[0].textContent = newListLabel();
+  checkPreview();
+});
+
+$('preview-add').addEventListener('click', () => {
+  const texts = pending.items.map((text) => text.trim()).filter(Boolean);
+  const name = pending.name.trim();
+  // A "new" list with the name of one that is there goes into that one.
+  const listId = pending.target === NEW ? (store.lists().find((l) => store.same(l.name, name))?.id ?? null) : pending.target;
+  const id = store.addSpoken(listId, name, texts);
+  pending = null;
+  $('talk-input').value = '';
+  localStorage.removeItem(SAID);
+  if (screen().list?.id === id) render();
+  else location.hash = `#/list/${id}`;
+});
+
+$('preview-cancel').addEventListener('click', () => {
+  pending = null;
+  render();
+});
+
+$('key-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const value = $('key').value.trim();
+  if (!value) return;
+  $('key').value = '';
+  if (!claude.looksLikeKey(value)) {
+    $('key-state').textContent = 'That doesn’t look like a whole Claude key, so it wasn’t saved. Copy it again and paste it here.';
+    return;
+  }
+  claude.setKey(value);
+  render();
+});
+
+$('key-remove').addEventListener('click', () => {
+  if (!confirm('Remove the key from this phone?')) return;
+  claude.setKey('');
+  render();
 });
 
 $('edit').addEventListener('click', () => {
@@ -134,8 +266,8 @@ $('edit').addEventListener('click', () => {
 $('reset').addEventListener('click', () => {
   const { list } = screen();
   if (!confirm(`Untick everything in "${list.name}"?`)) return;
-  list.items.forEach((item) => (item.done = false));
-  commit();
+  store.untickAll(list.id);
+  render();
 });
 
 function download(file) {
@@ -147,7 +279,7 @@ function download(file) {
 // On iPhone this opens the share sheet, where "Save to Files" keeps the backup.
 $('save').addEventListener('click', async () => {
   const day = new Date().toLocaleDateString('sv'); // YYYY-MM-DD
-  const file = new File([JSON.stringify(data, null, 2)], `checklist-backup-${day}.json`, {
+  const file = new File([store.backupText()], `checklist-backup-${day}.json`, {
     type: 'application/json',
   });
   if (!navigator.canShare?.({ files: [file] })) return download(file);
@@ -165,21 +297,25 @@ $('restore').addEventListener('change', async () => {
   $('message').textContent = '';
   let backup;
   try {
-    backup = parse(await file.text());
+    backup = store.parse(await file.text());
   } catch {
     $('message').textContent = 'That file is not a Checklist backup. Nothing changed.';
     return;
   }
   const lists = (n) => (n === 1 ? '1 list' : `${n} lists`);
-  if (!confirm(`Replace what is on this phone (${lists(data.lists.length)}) with the backup (${lists(backup.lists.length)})?`)) return;
-  data = backup;
-  save(data);
-  $('message').textContent = `Restored ${lists(data.lists.length)}.`;
+  if (!confirm(`Replace what is on this phone (${lists(store.lists().length)}) with the backup (${lists(backup.lists.length)})?`)) return;
+  store.restore(backup);
+  $('message').textContent = `Restored ${lists(backup.lists.length)}.`;
 });
 
 addEventListener('hashchange', () => {
   editing = false;
+  pending = null;
+  asking?.abort();
+  asking = null;
+  say('');
   $('add-input').value = '';
+  $('key').value = '';
   $('message').textContent = '';
   render();
   scrollTo(0, 0);

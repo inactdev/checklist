@@ -170,7 +170,7 @@ test('picks up a newly published version and keeps the lists', async ({ page, ap
 
   app.release.version = 'next';
   app.release.edit = (name, body) =>
-    name === 'index.html' ? body.toString().replace('>Add<', '>Add it<') : body;
+    name === 'index.html' ? body.toString().replaceAll('>Add<', '>Add it<') : body;
 
   // The first opening after publishing fetches the new files; a later one shows them.
   await expect(async () => {
@@ -260,6 +260,102 @@ test('never overwrites saved data it cannot read', async ({ page, app }) => {
   await page.locator('#add-input').fill('Packing');
   await page.getByRole('button', { name: 'Add' }).click();
   expect(await page.evaluate(() => localStorage.getItem('checklist'))).toBe('damaged');
+});
+
+const saved = (page) => page.evaluate(() => localStorage.getItem('checklist'));
+
+test('opens lists saved by the version before talking was added', async ({ page, app }) => {
+  // Copied from the phone storage that the live version (commit 25d3297) wrote.
+  const before = JSON.stringify({
+    version: 1,
+    lists: [
+      {
+        id: 'my4iv8nl1vqs9r',
+        name: 'Packing',
+        items: [
+          { text: 'Passport', done: true },
+          { text: 'Charger', done: false },
+          { text: 'Mac and cheese, the good one', done: false },
+        ],
+      },
+      { id: 'my4iv8x98yjvdr', name: 'Shopping', items: [] },
+    ],
+  });
+  await page.evaluate((data) => localStorage.setItem('checklist', data), before);
+  await page.reload();
+  await expect(page.locator('#rows li')).toHaveText(['Packing1 of 3', 'ShoppingNo items']);
+  await page.getByRole('link', { name: 'Packing' }).click();
+  await expect(box(page, 'Passport')).toBeChecked();
+  await expect(names(page)).toHaveText(['Passport', 'Charger', 'Mac and cheese, the good one']);
+  expect(await saved(page)).toBe(before); // opening changes nothing
+});
+
+test('only the store can change the lists, and it saves every change', async ({ page, app }) => {
+  const results = await page.evaluate(async () => {
+    const store = await import('./store.js');
+    const results = [];
+    // After each change, what the store hands out has to be what is saved.
+    const check = (name) =>
+      results.push([name, localStorage.getItem('checklist') === JSON.stringify({ version: 1, lists: store.lists() })]);
+    const id = store.addList('Packing');
+    check('addList');
+    store.addItem(id, 'Passport');
+    check('addItem');
+    store.addItem(id, 'Socks');
+    store.addSpoken(id, '', ['Soap']);
+    check('addSpoken');
+    store.addSpoken(null, 'Costco', ['Corn']);
+    check('addSpoken to a new list');
+    store.setDone(id, 0, true);
+    check('setDone');
+    store.untickAll(id);
+    check('untickAll');
+    store.rename(id, 1, 'Wool socks');
+    check('rename an item');
+    store.rename(null, 0, 'Trip');
+    check('rename a list');
+    store.move(id, 1, 0);
+    check('move');
+    store.remove(id, 0);
+    check('remove');
+    store.restore({ version: 1, lists: [{ id: 'a', name: 'Old', items: [{ text: 'Map', done: false }] }] });
+    check('restore');
+
+    for (const [name, attempt] of [
+      ['add a list directly', () => store.lists().push({})],
+      ['rename a list directly', () => (store.lists()[0].name = 'x')],
+      ['tick an item directly', () => (store.lists()[0].items[0].done = true)],
+    ]) {
+      const before = JSON.stringify(store.lists());
+      // The app's own files get an error here; this code is only ignored.
+      try {
+        attempt();
+      } catch {}
+      results.push([name, JSON.stringify(store.lists()) === before]);
+    }
+    return results;
+  });
+  expect(results.filter(([, ok]) => !ok)).toEqual([]);
+  expect(results).toHaveLength(14);
+});
+
+test('keeps a change only once it is saved', async ({ page, app }) => {
+  await makeList(page, 'Packing', ['Passport']);
+  const after = await page.evaluate(async () => {
+    const store = await import('./store.js');
+    // As when the phone has no room left.
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+    let error = null;
+    try {
+      store.addItem(store.lists()[0].id, 'Socks');
+    } catch ({ message }) {
+      error = message;
+    }
+    return { error, items: store.lists()[0].items.map((item) => item.text) };
+  });
+  expect(after).toEqual({ error: 'full', items: ['Passport'] });
 });
 
 test('has what iPhone needs for the Home Screen', async ({ page, app }) => {
