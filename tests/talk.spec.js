@@ -301,6 +301,21 @@ test('keeps the key out of sight and out of backup files, and can remove it', as
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(KEY);
 });
 
+test('says a mispasted key looks wrong, and does not save it', async ({ page, app }) => {
+  await page.goto(`${app.url}#/settings`);
+  // Curly quotes, the "…" of a shortened key, and a space in the middle.
+  for (const bad of ['“sk-ant-test-key”', 'sk-ant-api03-AbC…', 'sk-ant-test key']) {
+    await page.reload(); // so no message is left over from the one before
+    await page.getByLabel('Claude API key').fill(bad);
+    await page.getByRole('button', { name: 'Save key' }).click();
+    await expect(page.locator('#key-state')).toHaveText(
+      'That doesn’t look like a whole Claude key, so it wasn’t saved. Copy it again and paste it here.',
+    );
+    await expect(page.getByLabel('Claude API key')).toHaveValue('');
+    expect(await page.evaluate(() => localStorage.getItem('checklist-claude-key'))).toBe(null);
+  }
+});
+
 test('a typed item is added exactly as typed, with no key or Claude', async ({ page, app, claude }) => {
   await have(page, { Dinner: [] });
   await open(page, 'Dinner');

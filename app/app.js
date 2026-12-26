@@ -243,8 +243,12 @@ $('key-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const value = $('key').value.trim();
   if (!value) return;
-  claude.setKey(value);
   $('key').value = '';
+  if (!claude.looksLikeKey(value)) {
+    $('key-state').textContent = 'That doesn’t look like a whole Claude key, so it wasn’t saved. Copy it again and paste it here.';
+    return;
+  }
+  claude.setKey(value);
   render();
 });
 

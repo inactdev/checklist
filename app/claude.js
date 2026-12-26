@@ -5,6 +5,9 @@
 // Kept apart from the lists, so a backup file never holds it.
 const KEY = 'checklist-claude-key';
 export const key = () => localStorage.getItem(KEY) ?? '';
+// Keys are letters, digits, - and _. Anything else, such as a curly quote or the
+// "…" of a shortened key, would make the request fail as if there were no internet.
+export const looksLikeKey = (value) => /^[\w-]+$/.test(value);
 export const setKey = (value) => (value ? localStorage.setItem(KEY, value) : localStorage.removeItem(KEY));
 
 const INSTRUCTIONS = `You turn what someone said into items for their checklists.
