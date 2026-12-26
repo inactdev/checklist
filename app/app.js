@@ -1,4 +1,5 @@
 import * as claude from './claude.js';
+import * as mic from './mic.js';
 import * as store from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,7 @@ const SAID = 'checklist-said';
 // The address after "#" says which screen is showing.
 function screen() {
   if (location.hash === '#/settings') return { name: 'settings' };
+  if (location.hash === '#/mic') return { name: 'mic' };
   const id = location.hash.match(/^#\/list\/(.+)$/)?.[1];
   const list = store.lists().find((l) => l.id === id);
   return list ? { name: 'list', list } : { name: 'lists' };
@@ -130,7 +132,10 @@ function render() {
   const entries = name === 'lists' ? store.lists() : name === 'list' ? list.items : [];
   if (!entries.length) editing = false;
 
-  $('title').textContent = name === 'list' ? list.name : name === 'settings' ? 'Settings' : 'Lists';
+  const titles = { lists: 'Lists', settings: 'Settings', mic: 'Microphone test' };
+  // Screens with no list on them, and so nothing to add to.
+  const noList = name === 'settings' || name === 'mic';
+  $('title').textContent = name === 'list' ? list.name : titles[name];
   $('progress').textContent = name === 'list' && list.items.length ? count(list) : '';
   $('back').hidden = name === 'lists';
   $('settings-link').hidden = name !== 'lists';
@@ -146,9 +151,9 @@ function render() {
   );
 
   $('empty').textContent = name === 'lists' ? 'No lists yet. Name your first one below.' : 'Nothing here yet.';
-  $('empty').hidden = name === 'settings' || entries.length > 0 || !!pending;
-  $('add').hidden = name === 'settings' || editing || !!pending;
-  $('talk').hidden = name === 'settings' || editing || !!pending;
+  $('empty').hidden = noList || entries.length > 0 || !!pending;
+  $('add').hidden = noList || editing || !!pending;
+  $('talk').hidden = noList || editing || !!pending;
   $('talk-input').readOnly = !!asking;
   $('talk-send').disabled = !!asking;
   $('talk-send').textContent = asking ? 'Working…' : 'Show items';
@@ -158,6 +163,7 @@ function render() {
   $('reset').hidden = name !== 'list' || editing || !!pending || !list.items.length;
   $('reset').disabled = name === 'list' && !list.items.some((i) => i.done);
   $('settings').hidden = name !== 'settings';
+  $('mic').hidden = name !== 'mic';
   $('key-state').textContent = claude.key() ? 'A key is saved on this phone.' : 'No key saved yet.';
   $('key-remove').hidden = !claude.key();
 }
@@ -310,6 +316,7 @@ $('restore').addEventListener('change', async () => {
 
 addEventListener('hashchange', () => {
   editing = false;
+  mic.leave();
   pending = null;
   asking?.abort();
   asking = null;

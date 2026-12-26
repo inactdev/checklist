@@ -31,6 +31,11 @@ lists is not. The key stays on your phone and is not in backup files. Other page
 published under the same github.io address could read it, as they could the
 lists, so publish only pages you trust there.
 
+## Microphone test
+
+**Settings > Microphone test** records your voice and plays it back, to find out
+whether this works time after time on your phone. Nothing is sent or saved.
+
 ## Put it on your iPhone
 
 1. Open <https://inactdev.github.io/checklist/> in Safari.
