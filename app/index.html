@@ -23,6 +23,7 @@
     </nav>
     <h1 id="title"></h1>
     <p id="progress"></p>
+    <p id="sync-note" role="status" hidden></p>
   </header>
 
   <main>
@@ -60,7 +61,23 @@
     <button id="reset" type="button">Reset</button>
 
     <section id="settings">
-      <p>Your lists are stored only on this phone. Save a backup file now and then, and keep it somewhere safe.</p>
+      <section id="sync" aria-labelledby="sync-title" hidden>
+        <h2 id="sync-title">Same lists on every device</h2>
+        <div id="sync-out">
+          <p>Sign in to see your lists on your other devices. What is here now is added to them.</p>
+          <button id="sync-signin" type="button">Sign in with Face ID</button>
+          <p>The first time, type your setup password to create the passkey.</p>
+          <form id="sync-form">
+            <input id="sync-password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"
+              aria-label="Setup password" placeholder="Setup password">
+            <button>Create passkey</button>
+          </form>
+        </div>
+        <button id="sync-signout" type="button">Sign out of sync</button>
+        <p id="sync-state" aria-live="polite"></p>
+      </section>
+
+      <p id="stored"></p>
       <button id="save" type="button">Save a backup file</button>
       <label class="button">Restore from a backup file
         <input id="restore" type="file" accept=".json,application/json">

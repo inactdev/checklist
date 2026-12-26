@@ -4,24 +4,16 @@
 //
 // A backup file has the same shape as the saved data:
 // { version: 1, lists: [{ id, name, items: [{ text, done }] }] }
+// plus what syncing needs to combine two copies, described in merge.js.
+
+import { complete, merge, valid } from './merge.js';
 
 // Every page under inactdev.github.io shares one storage area, so the name matters.
 const KEY = 'checklist';
 
 export function parse(text) {
   const data = JSON.parse(text);
-  const isText = (value) => typeof value === 'string';
-  const valid =
-    data?.version === 1 &&
-    Array.isArray(data.lists) &&
-    data.lists.every(
-      (list) =>
-        isText(list?.id) &&
-        isText(list.name) &&
-        Array.isArray(list.items) &&
-        list.items.every((item) => isText(item?.text) && typeof item.done === 'boolean'),
-    );
-  if (!valid) throw new Error('Not a Checklist backup');
+  if (!valid(data)) throw new Error('Not a Checklist backup');
   return data;
 }
 
@@ -36,17 +28,34 @@ function freeze(value) {
   return Object.freeze(value);
 }
 
-let data = freeze(load());
+let data = freeze(complete(load()));
+let watcher = () => {};
 
 export const lists = () => data.lists;
-export const backupText = () => JSON.stringify(data, null, 2);
+// Everything, including what was deleted, as the sync service needs it.
+export const everything = () => data;
+export const backupText = () => JSON.stringify({ version: 1, lists: data.lists }, null, 2);
+// Calls `fn` after each change made on this device.
+export const watch = (fn) => (watcher = fn);
+
+function save(next) {
+  localStorage.setItem(KEY, JSON.stringify(next));
+  data = freeze(next);
+}
 
 // Works on a copy, which replaces the lists only once it is saved.
 function change(edit) {
   const next = structuredClone(data);
   edit(next);
-  localStorage.setItem(KEY, JSON.stringify(next));
-  data = freeze(next);
+  save(next);
+  watcher();
+}
+
+// Sets a field and notes when, so that the later of two changes can win. It is
+// later than what it replaces even if this device's clock is behind.
+function set(entry, field, value) {
+  entry[field] = value;
+  entry.at = { ...entry.at, [field]: Math.max(Date.now(), (entry.at?.[field] ?? 0) + 1) };
 }
 
 const listIn = (next, id) => next.lists.find((list) => list.id === id);
@@ -59,61 +68,144 @@ export function same(a, b) {
   return plain(a) === plain(b);
 }
 
-const newList = (name) => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, items: [] });
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+// A new list or item, placed after the ones in `rows`.
+function make(rows, fields) {
+  const entry = { id: newId() };
+  const pos = rows.length ? Math.max(...rows.map((row) => row.pos)) + 1 : 0;
+  for (const [field, value] of Object.entries({ ...fields, pos })) set(entry, field, value);
+  return entry;
+}
+
+const newList = (next, name) => ({ ...make(next.lists, { name }), items: [] });
+const addTo = (items, text) => items.push(make(items, { text, done: false }));
 
 export function addList(name) {
-  const list = newList(name);
-  change((next) => next.lists.push(list));
-  return list.id;
+  let id;
+  change((next) => {
+    const list = newList(next, name);
+    id = list.id;
+    next.lists.push(list);
+  });
+  return id;
 }
 
 export function addItem(listId, text) {
-  change((next) => listIn(next, listId).items.push({ text, done: false }));
+  change((next) => addTo(listIn(next, listId).items, text));
 }
 
 // Adds what was said, in one save. A listId of null makes a list called `name`
 // first. An item already on the list is not added again, but unticked. Returns
 // the list's id.
 export function addSpoken(listId, name, texts) {
-  const made = listId === null ? newList(name) : null;
-  const id = made?.id ?? listId;
+  let id = listId;
   change((next) => {
-    if (made) next.lists.push(made);
+    if (id === null) {
+      const list = newList(next, name);
+      id = list.id;
+      next.lists.push(list);
+    }
     const { items } = listIn(next, id);
     for (const text of texts) {
       const there = items.find((item) => same(item.text, text));
-      if (there) there.done = false;
-      else items.push({ text, done: false });
+      if (there) set(there, 'done', false);
+      else addTo(items, text);
     }
   });
   return id;
 }
 
 export function setDone(listId, index, done) {
-  change((next) => (listIn(next, listId).items[index].done = done));
+  change((next) => set(listIn(next, listId).items[index], 'done', done));
 }
 
 export function untickAll(listId) {
-  change((next) => listIn(next, listId).items.forEach((item) => (item.done = false)));
+  change((next) => listIn(next, listId).items.forEach((item) => set(item, 'done', false)));
 }
 
 // Renames a list (listId null) or an item.
 export function rename(listId, index, text) {
-  change((next) => (rows(next, listId)[index][listId === null ? 'name' : 'text'] = text));
+  change((next) => set(rows(next, listId)[index], listId === null ? 'name' : 'text', text));
 }
 
 export function move(listId, from, to) {
   change((next) => {
     const array = rows(next, listId);
+    const places = array.map((row) => row.pos);
+    // Two devices can give two rows the same place; then they are all renumbered.
+    const distinct = places.every((pos, i) => i === 0 || pos > places[i - 1]);
     array.splice(to, 0, ...array.splice(from, 1));
+    array.forEach((row, i) => {
+      const pos = distinct ? places[i] : i;
+      if (row.pos !== pos) set(row, 'pos', pos);
+    });
   });
 }
 
+// Every id in these lists: the lists' own and their items'.
+const ids = (lists) => lists.flatMap((list) => [list.id, ...list.items.map((item) => item.id)]);
+
 export function remove(listId, index) {
-  change((next) => rows(next, listId).splice(index, 1));
+  change((next) => {
+    const [row] = rows(next, listId).splice(index, 1);
+    for (const id of listId === null ? ids([row]) : [row.id]) next.gone[id] = Date.now();
+  });
 }
 
 // Puts a backup, as returned by parse, in place of everything.
 export function restore(backup) {
-  change((next) => (next.lists = backup.lists));
+  change((next) => {
+    const wanted = complete({ version: 1, lists: backup.lists.map(({ id, name, items }) => ({
+      id,
+      name,
+      items: items.map(({ id, text, done }) => ({ id, text, done })),
+    })) }).lists;
+    const kept = new Set(ids(wanted));
+    for (const id of ids(next.lists)) if (!kept.has(id)) next.gone[id] = Date.now();
+    wanted.forEach((list, i) => {
+      // Something deleted stays deleted on other devices, so it returns as new.
+      const revive = (entry, fields) => {
+        if (Object.hasOwn(next.gone, entry.id)) entry.id = newId();
+        for (const field of fields) set(entry, field, entry[field]);
+      };
+      list.pos = i;
+      revive(list, ['name', 'pos']);
+      list.items.forEach((item) => revive(item, ['text', 'done', 'pos']));
+    });
+    next.lists = wanted;
+  });
+}
+
+// What shows on screen, leaving out the notes kept for syncing.
+const shown = (lists) => JSON.stringify(lists.map((l) => [l.id, l.name, l.items.map((i) => [i.id, i.text, i.done])]));
+
+// Takes in the sync service's copy. Says whether anything on screen changed.
+export function combine(theirs) {
+  const next = merge(data, theirs);
+  const changed = shown(next.lists) !== shown(data.lists);
+  if (JSON.stringify(next) !== JSON.stringify(data)) save(next);
+  return changed;
+}
+
+// For a device's first sync: a list here with the same name as one there is the
+// same list, and so are their items with the same words. Without this, two lists
+// typed separately on two devices would show up twice.
+export function join(theirs) {
+  const next = structuredClone(data);
+  const known = new Set(ids(next.lists));
+  const free = theirs.lists.filter((list) => !known.has(list.id));
+  for (const list of next.lists) {
+    if (theirs.lists.some((other) => other.id === list.id)) continue;
+    const i = free.findIndex((other) => same(other.name, list.name));
+    if (i < 0) continue;
+    const [other] = free.splice(i, 1);
+    list.id = other.id;
+    const spare = other.items.filter((item) => !known.has(item.id));
+    for (const item of list.items) {
+      const j = spare.findIndex((candidate) => same(candidate.text, item.text));
+      if (j >= 0) item.id = spare.splice(j, 1)[0].id;
+    }
+  }
+  save(next);
 }

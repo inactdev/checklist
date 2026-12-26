@@ -66,6 +66,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+#sync-note,
 #progress,
 #empty,
 .count,
@@ -236,12 +237,22 @@ textarea {
   margin-top: 2rem;
 }
 
+#sync h2 {
+  margin-top: 1rem;
+}
+
+#sync-form button {
+  margin-top: 0.5rem;
+}
+
 #preview-name,
+#sync-password,
 #key {
   width: 100%;
   margin-top: 0.5rem;
 }
 
+#sync-signin,
 #preview-add,
 #talk button {
   background: var(--accent);
