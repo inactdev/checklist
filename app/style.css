@@ -346,7 +346,7 @@ a.button {
 
 #mic button {
   width: 100%;
-  background: var(--fill);
+  background: var(--accent);
   color: #fff;
 }
 
