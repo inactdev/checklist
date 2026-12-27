@@ -20,8 +20,8 @@ const NEW = 'new';
 // What is in the talk box is kept on the phone, so that a problem, a visit to
 // Settings or closing the app does not lose it.
 const SAID = 'checklist-said';
-// The words Talk last put in the box. Anything else there was typed, and is not
-// Talk's to replace.
+// The words Talk put in the box, since the app was opened. Talk replaces those
+// with what it hears next, and leaves anything else there alone.
 let spoken = '';
 // Each device once kept its own Claude key. The sync service has it now.
 localStorage.removeItem('checklist-claude-key');
@@ -381,7 +381,7 @@ function giveUp() {
   talking = '';
 }
 
-// Nothing is recorded, or sent from a recording, once the app is out of sight.
+// Leaving the app while talking drops the recording and turns the microphone off.
 const LEFT = 'Talking stopped when you left the app. Tap Talk to say it again.';
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden' || talking !== 'listening') return;

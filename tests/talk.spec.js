@@ -41,7 +41,7 @@ const test = base.extend({
     globalThis.fetch = async (url, init) => {
       if (String(url) === SPEECH) {
         claude.recordings.push(await new Response(init.body).json());
-        return Response.json(claude.words);
+        return Response.json(await claude.words);
       }
       if (String(url) !== API) return real(url, init);
       claude.asked.push({ headers: Object.fromEntries(init.headers), body: await init.json() });
@@ -653,7 +653,7 @@ test('Talk: putting the app away turns the microphone off and sends nothing', as
   expect(claude.recordings).toHaveLength(0);
 });
 
-test('Talk: the button to stop stays when the keyboard comes up', async ({ page, app }) => {
+test('Talk: the button to stop stays when the keyboard comes up', async ({ page, app, claude }) => {
   await have(page, { Trip: [] });
   await withMicrophone(page);
   await open(page, 'Trip');
@@ -676,8 +676,12 @@ test('Talk: the button to stop stays when the keyboard comes up', async ({ page,
   await button(page).click();
   await keyboard();
   await expect(button(page)).toBeInViewport({ ratio: 0.98 });
+  let words;
+  claude.words = new Promise((resolve) => (words = resolve));
   await button(page).click();
-  await expect(found(page)).toHaveCount(0); // nothing heard by this stand-in
+  await expect(button(page)).toHaveText('Working…'); // still there to say so
+  await expect(button(page)).toBeInViewport({ ratio: 0.98 });
+  words({ text: '' });
   await expect(message(page)).toHaveText('Didn’t hear any words. Tap Talk and try again.');
 });
 

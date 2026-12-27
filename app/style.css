@@ -326,8 +326,9 @@ textarea {
   display: none;
 }
 
-/* Not while listening, as it is what ends the recording. */
-.typing #talk-button:not(.listening) {
+/* Not while listening, as it is what ends the recording, nor while working, as
+   it is what says so. */
+.typing #talk-button:not(.listening, .working) {
   display: none;
 }
 
