@@ -6,6 +6,8 @@
   --dim: #6b6b70;
   --line: #d9d9de;
   --accent: #0a66d6;
+  /* Behind white text. The same in dark mode, where --accent is too light for it. */
+  --fill: #0a66d6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -164,6 +166,7 @@ input[type='checkbox'] {
   width: 1.6rem;
   height: 1.6rem;
   margin: 0;
+  padding: 0; /* the text boxes' padding would widen it into an oval */
   border: 2px solid var(--dim);
   border-radius: 50%;
 }
@@ -240,7 +243,7 @@ button:disabled {
 }
 
 #add button {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 
@@ -314,7 +317,7 @@ textarea {
 #sync-form button,
 #preview-add,
 #talk button {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 
