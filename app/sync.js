@@ -193,13 +193,7 @@ const UNCLEAR = 'The sync service’s answer didn’t make sense. Try again.';
 
 // Sends a recording to the service, which returns the words in it.
 export async function hear(recording, cancel) {
-  const audio = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    // What comes before the comma says what kind of file it is.
-    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(recording);
-  });
+  const audio = new Uint8Array(await recording.arrayBuffer()).toBase64();
   const { text } = await help('Your sync service', '/hear', { audio }, cancel);
   if (!text) throw new Error(UNCLEAR);
   return text;

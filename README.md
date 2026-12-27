@@ -18,7 +18,8 @@ items**.
 
 - An item already on the list is not added twice. If it was ticked, it is unticked.
 - If you name no list, it uses the one you have open, or asks which.
-- A recording stops by itself after a minute.
+- A recording stops by itself after a minute. If you leave the app while talking,
+  it is dropped and nothing is sent.
 - Typing in **New item** or **New list** still works as before, with no internet.
 
 Talking goes through your sync service (below), so it needs that set up and the

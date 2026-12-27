@@ -326,7 +326,8 @@ textarea {
   display: none;
 }
 
-.typing #talk-button {
+/* Not while listening, as it is what ends the recording. */
+.typing #talk-button:not(.listening) {
   display: none;
 }
 

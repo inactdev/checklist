@@ -587,7 +587,8 @@ test('Talk: says why the microphone did not start', async ({ page, app }) => {
     window.phone.answer.catch(() => {});
   });
   await button(page).click();
-  await expect(message(page)).toHaveText('The microphone did not start (NotAllowedError).');
+  await expect(message(page)).toContainText('The microphone wasn’t allowed (NotAllowedError).');
+  await expect(message(page)).toContainText('tap Talk and tap Allow');
   await page.evaluate(() => (window.phone.answer = null));
   await button(page).click();
   await expect(button(page)).toHaveText('Listening… tap when done');
@@ -618,6 +619,106 @@ test('Talk: leaving the screen turns the microphone off and sends nothing', asyn
   await expect(button(page)).toHaveText('Talk');
   await page.waitForTimeout(500);
   expect(claude.recordings).toHaveLength(0);
+});
+
+// What happens when the app is put away, or brought back.
+const putAway = (page, state = 'hidden') =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+
+test('Talk: putting the app away turns the microphone off and sends nothing', async ({ page, app, claude }) => {
+  await withMicrophone(page);
+  const left = 'Talking stopped when you left the app. Tap Talk to say it again.';
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await putAway(page);
+  await expect.poll(() => microphone(page)).toEqual([1, 0]);
+  await expect(button(page)).toHaveText('Talk');
+  await expect(message(page)).toHaveText(left);
+
+  // The same when the microphone arrives after the app was put away.
+  await putAway(page, 'visible');
+  await page.evaluate(() => {
+    window.phone.answer = new Promise((resolve) => (window.allow = resolve));
+  });
+  await button(page).click();
+  await putAway(page);
+  await page.evaluate(() => window.allow());
+  await expect.poll(() => microphone(page)).toEqual([2, 0]);
+  await expect(button(page)).toHaveText('Talk');
+  await expect(message(page)).toHaveText(left);
+  await page.waitForTimeout(500);
+  expect(claude.recordings).toHaveLength(0);
+});
+
+test('Talk: the button to stop stays when the keyboard comes up', async ({ page, app }) => {
+  await have(page, { Trip: [] });
+  await withMicrophone(page);
+  await open(page, 'Trip');
+  // The test browsers have no keyboard: this reports what an iPhone does with one up.
+  const keyboard = async () => {
+    await page.locator('#add-input').focus();
+    await page.evaluate(() => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 420 });
+      visualViewport.dispatchEvent(new Event('resize'));
+    });
+  };
+  await keyboard();
+  await expect(button(page)).toBeHidden(); // the list needs the room
+
+  await page.locator('#add-input').blur();
+  await page.evaluate(() => {
+    delete visualViewport.height;
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await button(page).click();
+  await keyboard();
+  await expect(button(page)).toBeInViewport({ ratio: 0.98 });
+  await button(page).click();
+  await expect(found(page)).toHaveCount(0); // nothing heard by this stand-in
+  await expect(message(page)).toHaveText('Didn’t hear any words. Tap Talk and try again.');
+});
+
+test('Talk: leaves a typed sentence alone', async ({ page, app, claude }) => {
+  await withMicrophone(page);
+  await box(page).fill('soap for the trip');
+  claude.words = { text: 'corn' };
+  claude.reply = answer({ list: 'Costco', items: ['Corn'] });
+  await speak(page);
+  await expect(heard(page)).toHaveText('“corn”');
+  await addThem(page).click();
+  await expect(box(page)).toHaveValue('soap for the trip');
+  await page.reload();
+  await expect(box(page)).toHaveValue('soap for the trip');
+});
+
+test('Talk: when Claude fails with a sentence typed, keeps both', async ({ page, app, claude }) => {
+  await withMicrophone(page);
+  await box(page).fill('soap');
+  claude.words = { text: 'and corn' };
+  claude.reply = failure(529, 'overloaded_error', 'Overloaded');
+  await speak(page);
+  await expect(message(page)).toContainText('What you said is still here.');
+  await expect(box(page)).toHaveValue('soap and corn');
+  // Talking again does not throw them away either.
+  claude.words = { text: 'nuts' };
+  await speak(page);
+  await expect(box(page)).toHaveValue('soap and corn nuts');
+});
+
+test('Talk: new words take the place of the ones it heard before', async ({ page, app, claude }) => {
+  await withMicrophone(page);
+  claude.words = { text: 'corm' };
+  await speak(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(box(page)).toHaveValue('corm');
+  claude.words = { text: 'corn' };
+  await speak(page);
+  await expect(heard(page)).toHaveText('“corn”');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(box(page)).toHaveValue('corn');
 });
 
 test('Talk: does not ask for the microphone when talking cannot work', async ({ page, app, context }) => {

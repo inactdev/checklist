@@ -20,6 +20,9 @@ const NEW = 'new';
 // What is in the talk box is kept on the phone, so that a problem, a visit to
 // Settings or closing the app does not lose it.
 const SAID = 'checklist-said';
+// The words Talk last put in the box. Anything else there was typed, and is not
+// Talk's to replace.
+let spoken = '';
 // Each device once kept its own Claude key. The sync service has it now.
 localStorage.removeItem('checklist-claude-key');
 
@@ -321,10 +324,14 @@ function say(message) {
   $('talk-message').textContent = message;
 }
 
+const keep = () => localStorage.setItem(SAID, $('talk-input').value);
 $('talk-input').value = localStorage.getItem(SAID) ?? '';
-$('talk-input').addEventListener('input', () => {
-  localStorage.setItem(SAID, $('talk-input').value);
-});
+$('talk-input').addEventListener('input', keep);
+
+function fill(text) {
+  $('talk-input').value = text;
+  keep();
+}
 
 // Why talking cannot be done now, if it cannot.
 function cannotTalk() {
@@ -336,7 +343,10 @@ function cannotTalk() {
 
 // Asks Claude which list and items are meant, and puts them up to be checked.
 async function find(said, request) {
-  const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request);
+  // What was said or typed is in the box, so it can be tried again.
+  const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request).catch((error) => {
+    throw kept(error);
+  });
   const open = screen().list;
   const named = list && store.lists().find((l) => store.same(l.name, list));
   pending = { said, target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
@@ -360,8 +370,25 @@ async function attempt(job) {
   render();
 }
 
-// What was typed is in the box, so it can be tried again.
 const kept = (error) => new Error(`${error.message} What you said is still here.`);
+
+// Gives up on what is under way, and turns the microphone off.
+function giveUp() {
+  asking?.abort();
+  asking = null;
+  stopRecording?.();
+  stopRecording = null;
+  talking = '';
+}
+
+// Nothing is recorded, or sent from a recording, once the app is out of sight.
+const LEFT = 'Talking stopped when you left the app. Tap Talk to say it again.';
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden' || talking !== 'listening') return;
+  giveUp();
+  say(LEFT);
+  render();
+});
 
 $('talk').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -369,7 +396,7 @@ $('talk').addEventListener('submit', (event) => {
   if (!said || asking) return;
   const problem = cannotTalk();
   if (problem) return say(kept(new Error(problem)).message);
-  attempt((request) => find(said, request).catch((error) => Promise.reject(kept(error))));
+  attempt((request) => find(said, request));
 });
 
 $('talk-button').addEventListener('click', () => {
@@ -381,9 +408,17 @@ $('talk-button').addEventListener('click', () => {
   attempt(async (request) => {
     const recording = await mic.record().catch((error) => {
       // The error's name is what tells one failure from another.
-      throw new Error(`The microphone did not start (${error.name}).`);
+      if (error.name !== 'NotAllowedError') throw new Error(`The microphone did not start (${error.name}).`);
+      throw new Error(
+        'The microphone wasn’t allowed (NotAllowedError). Close the app fully, open it again, tap Talk and tap Allow. ' +
+          'If the iPhone doesn’t ask, set Settings > Apps > Safari > Microphone to Ask.',
+      );
     });
     if (asking !== request) return recording.stop();
+    if (document.visibilityState === 'hidden') {
+      recording.stop();
+      throw new Error(LEFT);
+    }
     stopRecording = recording.stop;
     talking = 'listening';
     say('Your words show when you finish.');
@@ -396,9 +431,13 @@ $('talk-button').addEventListener('click', () => {
     render();
     const said = await sync.hear(audio, request);
     if (asking !== request) return;
-    $('talk-input').value = said;
-    localStorage.setItem(SAID, said);
-    await find(said, request).catch((error) => Promise.reject(kept(error)));
+    const box = $('talk-input').value.trim();
+    const typed = box === spoken ? '' : box;
+    if (!typed) fill((spoken = said));
+    await find(said, request).catch((error) => {
+      if (typed) fill(`${typed} ${said}`); // both, so that neither is lost
+      throw error;
+    });
   });
 });
 
@@ -419,9 +458,12 @@ $('preview-add').addEventListener('click', () => {
   // A "new" list with the name of one that is there goes into that one.
   const listId = pending.target === NEW ? (store.lists().find((l) => store.same(l.name, name))?.id ?? null) : pending.target;
   const id = store.addSpoken(listId, name, texts);
+  // A sentence typed before talking was not what got added, so it stays.
+  if ($('talk-input').value.trim() === pending.said) {
+    $('talk-input').value = '';
+    localStorage.removeItem(SAID);
+  }
   pending = null;
-  $('talk-input').value = '';
-  localStorage.removeItem(SAID);
   // Down to where the new items are.
   if (screen().list?.id === id) {
     render();
@@ -491,11 +533,7 @@ $('restore').addEventListener('change', async () => {
 addEventListener('hashchange', () => {
   editing = false;
   pending = null;
-  asking?.abort();
-  asking = null;
-  stopRecording?.(); // which turns the microphone off
-  stopRecording = null;
-  talking = '';
+  giveUp();
   say('');
   $('add-input').value = '';
   $('sync-password').value = '';
