@@ -16,9 +16,14 @@ for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SETUP_PASSWORD; do
   fi
 done
 
+# The Claude key is optional: without it, everything but talking works.
+if [ -z "${CLAUDE_API_KEY:-}" ]; then
+  echo "::notice::There is no CLAUDE_API_KEY secret, so none is sent to the sync service."
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ SETUP_PASSWORD: process.env.SETUP_PASSWORD }))' "$work/secrets.json"
+node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ SETUP_PASSWORD: process.env.SETUP_PASSWORD, CLAUDE_API_KEY: process.env.CLAUDE_API_KEY || undefined }))' "$work/secrets.json"
 WRANGLER_OUTPUT_FILE_PATH="$work/output" npx wrangler deploy --config service/wrangler.jsonc --secrets-file "$work/secrets.json"
 
 url=$(jq -r 'select(.type == "deploy") | .targets[0] // empty' "$work/output")

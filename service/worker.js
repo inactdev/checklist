@@ -1,6 +1,7 @@
 // The sync service. It holds one copy of the lists, and combines it with what
 // each signed-in device sends. A device signs in with a passkey; making the
-// first passkey takes the setup password.
+// first passkey takes the setup password. It also asks Claude for a signed-in
+// device, so that the Claude key never leaves the service.
 import { DurableObject } from 'cloudflare:workers';
 import {
   generateAuthenticationOptions,
@@ -10,19 +11,14 @@ import {
 } from '@simplewebauthn/server';
 import { merge, valid } from '../app/merge.js';
 import * as challenges from './challenges.js';
+import { understand } from './claude.js';
+import { Refused } from './refused.js';
 
 const MAX_BODY = 1_000_000; // far more than lists typed by hand
 // A random password this long, such as 1Password makes, cannot be guessed. So
 // wrong tries are not limited: a limit would let any stranger block the person
 // who has the password.
 const MIN_PASSWORD = 16;
-
-class Refused extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 const bytes = (length) => crypto.getRandomValues(new Uint8Array(length));
 const base64url = (data) => btoa(String.fromCharCode(...data)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -137,6 +133,10 @@ export class Vault extends DurableObject {
         if (JSON.stringify(next) !== JSON.stringify(mine)) await storage.put('lists', next);
         return next;
       }
+
+      case 'POST /talk':
+        await this.session(request);
+        return understand(this.env.CLAUDE_API_KEY, body);
 
       case 'POST /signout':
         await storage.delete(await this.session(request));

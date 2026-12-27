@@ -1,6 +1,7 @@
 // Keeps this device's lists the same as the sync service's: signs in with a
 // passkey, sends this device's copy and takes in the combined one. Everything
-// still works without it, and nothing is sent until someone signs in.
+// still works without it, and nothing is sent until someone signs in. It also asks the
+// service what was meant by what was said.
 import { SERVICE } from './config.js';
 import * as store from './store.js';
 
@@ -8,6 +9,8 @@ import * as store from './store.js';
 const KEY = 'checklist-sync';
 // How often an open app looks for changes made on another device.
 const EVERY = 20_000;
+// How long to wait for what was said to be understood.
+const TALK_WAIT = 30_000;
 
 export const offered = !!SERVICE;
 const saved = () => JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -37,7 +40,7 @@ function say(text) {
   app.status();
 }
 
-async function call(path, body, token = saved().token) {
+async function call(path, body, token = saved().token, signal = AbortSignal.timeout(20_000)) {
   const text = body && JSON.stringify(body);
   let response;
   try {
@@ -47,7 +50,7 @@ async function call(path, body, token = saved().token) {
       body: text,
       // Lets a change still go up as the app is being closed; browsers cap the size.
       keepalive: document.visibilityState === 'hidden' && (text?.length ?? 0) < 60_000,
-      signal: AbortSignal.timeout(20_000),
+      signal,
     });
   } catch {
     throw new Error('Couldn’t reach the sync service.');
@@ -121,7 +124,7 @@ function passkeyProblem(error) {
   return `The passkey didn’t work (${error.name}). Nothing was changed.`;
 }
 
-// Asks the passkey app (1Password) to make or use one, and packs what it returns.
+// Asks the password manager to make or use one, and packs what it returns.
 async function passkey(kind, options) {
   let credential;
   try {
@@ -165,6 +168,28 @@ async function signInWith(path, kind, options) {
   localStorage.setItem(KEY, JSON.stringify({ token, joined: false, until: saved().until }));
   say('Getting your lists…');
   await sync();
+}
+
+// Sends what was said, and the names of the lists, to the service, which asks
+// Claude. Returns { list: a name or null, items: [text] }. Throws an Error whose
+// message is ready to show. `cancel` stops the request.
+export async function talk(said, lists, cancel) {
+  let slow = false;
+  const timer = setTimeout(() => {
+    slow = true;
+    cancel.abort();
+  }, TALK_WAIT);
+  try {
+    const answer = await call('/talk', { said, lists }, saved().token, cancel.signal);
+    if (!answer.items) throw new Error('The sync service’s answer didn’t make sense. Try again.');
+    return answer;
+  } catch (error) {
+    if (slow) throw new Error('Claude took too long. Try again.');
+    if (error.status === 401) sync(); // which notes that this device is signed out
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Makes a passkey, which takes the setup password, and signs in.

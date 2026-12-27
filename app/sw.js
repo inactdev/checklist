@@ -13,7 +13,6 @@ const FILES = [
   'merge.js',
   'sync.js',
   'config.js',
-  'claude.js',
   'mic.js',
   'manifest.webmanifest',
   'icons/icon-180.png',

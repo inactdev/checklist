@@ -1,4 +1,3 @@
-import * as claude from './claude.js';
 import * as mic from './mic.js';
 import * as store from './store.js';
 import * as sync from './sync.js';
@@ -16,6 +15,8 @@ const NEW = 'new';
 // What is in the talk box is kept on the phone, so that a problem, a visit to
 // Settings or closing the app does not lose it.
 const SAID = 'checklist-said';
+// Each device once kept its own Claude key. The sync service has it now.
+localStorage.removeItem('checklist-claude-key');
 
 // The address after "#" says which screen is showing.
 function screen() {
@@ -165,8 +166,6 @@ function render() {
   $('reset').disabled = name === 'list' && !list.items.some((i) => i.done);
   $('settings').hidden = name !== 'settings';
   $('mic').hidden = name !== 'mic';
-  $('key-state').textContent = claude.key() ? 'A key is saved on this phone.' : 'No key saved yet.';
-  $('key-remove').hidden = !claude.key();
   renderSync();
 }
 
@@ -188,6 +187,10 @@ function renderSync() {
   $('sync-again').hidden = setUpBefore !== true;
   $('sync-first').hidden = setUpBefore !== false;
   $('sync-back').hidden = setUpBefore === null;
+  // With the password box showing, what went wrong is said right above it: below
+  // it can be off the screen.
+  if (setUpBefore === false) $('sync-form').before($('sync-state'));
+  else $('sync').append($('sync-state'));
   $('sync-signout').hidden = !tokened;
   // Nothing can be changed while the lists are being fetched. The passkey screen
   // before that may never answer, so the app stays usable behind it.
@@ -315,13 +318,14 @@ $('talk').addEventListener('submit', async (event) => {
   const said = $('talk-input').value.trim();
   if (!said || asking) return;
   say('');
-  if (!claude.key()) return say('Talking needs your Claude key. Add it in Settings.');
+  if (!sync.offered) return say('Talking needs your sync service, which isn’t set up yet.');
+  if (!sync.signedIn()) return say('Talking needs you to be signed in. Sign in under Settings.');
   if (!navigator.onLine) return say('There’s no internet, and talking needs it.');
   const request = new AbortController();
   asking = request;
   render();
   try {
-    const { list, items } = await claude.understand(said, store.lists().map((l) => l.name), request);
+    const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request);
     const open = screen().list;
     const named = list && store.lists().find((l) => store.same(l.name, list));
     pending = { target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
@@ -360,25 +364,6 @@ $('preview-add').addEventListener('click', () => {
 
 $('preview-cancel').addEventListener('click', () => {
   pending = null;
-  render();
-});
-
-$('key-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const value = $('key').value.trim();
-  if (!value) return;
-  $('key').value = '';
-  if (!claude.looksLikeKey(value)) {
-    $('key-state').textContent = 'That doesn’t look like a whole Claude key, so it wasn’t saved. Copy it again and paste it here.';
-    return;
-  }
-  claude.setKey(value);
-  render();
-});
-
-$('key-remove').addEventListener('click', () => {
-  if (!confirm('Remove the key from this phone?')) return;
-  claude.setKey('');
   render();
 });
 
@@ -441,7 +426,6 @@ addEventListener('hashchange', () => {
   asking = null;
   say('');
   $('add-input').value = '';
-  $('key').value = '';
   $('sync-password').value = '';
   setUpBefore = null;
   syncProblem = '';
