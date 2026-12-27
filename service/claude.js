@@ -1,14 +1,8 @@
-// Adding by talking: sends what was said, and the names of the lists, to Claude
-// with the key from Settings, and gets back which list is meant and the items.
-// Nothing else is sent. It never changes the lists.
-
-// Kept apart from the lists, so a backup file never holds it.
-const KEY = 'checklist-claude-key';
-export const key = () => localStorage.getItem(KEY) ?? '';
-// Keys are letters, digits, - and _. Anything else, such as a curly quote or the
-// "…" of a shortened key, would make the request fail as if there were no internet.
-export const looksLikeKey = (value) => /^[\w-]+$/.test(value);
-export const setKey = (value) => (value ? localStorage.setItem(KEY, value) : localStorage.removeItem(KEY));
+// Adding by talking: sends what was said, and the names of the lists, to Claude,
+// and gets back which list is meant and the items. Nothing else is sent. The key
+// stays here: a signed-in device gets an answer, never the key.
+import Anthropic from '@anthropic-ai/sdk';
+import { Refused } from './refused.js';
 
 const INSTRUCTIONS = `You turn what someone said into items for their checklists.
 The message is JSON: "lists" holds the names of their lists, and "said" is what they dictated or typed.
@@ -37,13 +31,12 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-const WAIT = 30_000;
 const UNCLEAR = 'Claude’s answer didn’t make sense. Try again.';
 
 // What went wrong, in plain words. Anything unexpected is shown as Claude put it.
 function problem(status, error) {
   const message = error?.message ?? '';
-  if (status === 401) return 'Claude didn’t accept the key. Check it in Settings.';
+  if (status === 401) return 'Claude didn’t accept the key. Check the CLAUDE_API_KEY secret in GitHub, then publish again.';
   if (status === 402 || /credit balance/i.test(message)) return 'Your Claude balance is used up. Add credit in the Claude Console.';
   if (error?.details?.error_code === 'enforced_spend_limit_reached' || /usage limits/i.test(message)) {
     return 'You’ve reached your Claude spending limit.';
@@ -53,47 +46,46 @@ function problem(status, error) {
   return `Claude couldn’t do that: ${message || `error ${status}`}`;
 }
 
-// Returns { list: a name or null, items: [text] }. Throws an Error whose message
-// is ready to show. `cancel` stops the request.
-export async function understand(said, lists, cancel) {
-  let slow = false;
-  const timer = setTimeout(() => {
-    slow = true;
-    cancel.abort();
-  }, WAIT);
-  let response;
-  let body;
+async function ask(apiKey, said, lists) {
+  // No retries, and less patience than the app's 30 seconds, so that the app
+  // hears what went wrong rather than giving up first.
+  const client = new Anthropic({ apiKey, maxRetries: 0, timeout: 25_000 });
   try {
-    response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      signal: cancel.signal,
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': key(),
-        'anthropic-version': '2026-10-21',
-        // Says that calling from a web page, with the person's own key, is meant.
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-5-5',
-        max_tokens: 8000,
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
-        system: INSTRUCTIONS,
-        messages: [{ role: 'user', content: JSON.stringify({ lists, said }) }],
-      }),
+    return await client.messages.create({
+      model: 'claude-haiku-5-5',
+      max_tokens: 8000,
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+      system: INSTRUCTIONS,
+      messages: [{ role: 'user', content: JSON.stringify({ lists, said }) }],
     });
-    body = await response.text();
-  } catch {
-    throw new Error(slow ? 'Claude took too long. Try again.' : 'Couldn’t reach Claude. Check the internet and try again.');
-  } finally {
-    clearTimeout(timer);
+  } catch (error) {
+    if (error instanceof Anthropic.APIConnectionTimeoutError) throw new Refused(502, 'Claude took too long. Try again.');
+    if (error instanceof Anthropic.APIConnectionError) {
+      throw new Refused(502, 'Your sync service couldn’t reach Claude. Try again.');
+    }
+    if (error instanceof Anthropic.APIError) throw new Refused(502, problem(error.status, error.error?.error));
+    throw new Refused(502, UNCLEAR); // an answer that could not be read
   }
+}
 
-  let answer;
-  try {
-    answer = JSON.parse(body);
-  } catch {}
-  if (!response.ok) throw new Error(problem(response.status, answer?.error));
+// `secret` is the key as set in GitHub, or nothing. `body` is what a signed-in
+// device sent. Returns { list: a name or null, items: [text] }.
+export async function understand(secret, { said, lists }) {
+  const apiKey = secret?.trim();
+  if (!apiKey) {
+    throw new Refused(503, 'Talking isn’t set up yet: your sync service has no Claude key. Add the CLAUDE_API_KEY secret in GitHub, then publish again.');
+  }
+  // Keys are letters, digits, - and _. A curly quote or the "…" of a shortened
+  // key would fail as if Claude could not be reached.
+  if (!/^[\w-]+$/.test(apiKey)) {
+    throw new Refused(503, 'The CLAUDE_API_KEY secret in GitHub isn’t a whole Claude key. Copy it again, then publish.');
+  }
+  const isText = (value) => typeof value === 'string';
+  // 2000 is as much as the talking box takes.
+  if (!isText(said) || !said.trim() || said.length > 2000 || !Array.isArray(lists) || !lists.every(isText)) {
+    throw new Refused(400, 'That can’t be sent to Claude.');
+  }
+  const answer = await ask(apiKey, said, lists);
 
   let result;
   try {
@@ -101,15 +93,15 @@ export async function understand(said, lists, cancel) {
     if (answer.stop_reason !== 'end_turn') throw new Error(answer.stop_reason);
     result = JSON.parse(answer.content.find((block) => block.type === 'text').text);
   } catch {
-    throw new Error(UNCLEAR);
+    throw new Refused(502, UNCLEAR);
   }
   const { list, items } = result ?? {};
   if (!(list === null || typeof list === 'string') || !Array.isArray(items) || !items.every((item) => typeof item === 'string')) {
-    throw new Error(UNCLEAR);
+    throw new Refused(502, UNCLEAR);
   }
   // 200 is as long as a name or an item can be typed.
   const tidy = (text) => text.trim().slice(0, 200);
   const found = items.map(tidy).filter(Boolean);
-  if (!found.length) throw new Error('Didn’t find anything to add in that. Try saying it another way.');
+  if (!found.length) throw new Refused(422, 'Didn’t find anything to add in that. Try saying it another way.');
   return { list: tidy(list ?? '') || null, items: found };
 }

@@ -17,19 +17,23 @@ one) with Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
 - If you name no list, it uses the one you have open, or asks which.
 - Typing in **New item** or **New list** still works as before, with no internet.
 
-This uses Claude, made by Anthropic, and needs your own key:
+Talking goes through your sync service (below), so it needs that set up and the
+device signed in. The service asks Claude, made by Anthropic, with your own key,
+which you add once:
 
 1. In [the Claude Console](https://platform.claude.com/), sign in and make sure
    there is a balance on the [Billing page](https://platform.claude.com/spending/billing).
 2. Set a monthly limit on the [Spend limits page](https://platform.claude.com/spending/spend-limits).
-3. On the [API keys page](https://platform.claude.com/keys/api-keys), tap
+3. On the [API keys page](https://platform.claude.com/keys/api-keys), click
    **Create key** and copy it.
-4. In the app, open **Settings**, paste it and tap **Save key**.
+4. In this repository on GitHub, open **Settings > Environments > service**, add
+   a secret named `CLAUDE_API_KEY` and paste the key.
+5. Publish again: **Actions > Test and publish > Run workflow**.
 
 What you say and the names of your lists are sent to Anthropic; what is on the
-lists is not. The key stays on your phone and is not in backup files. Other pages
-published under the same github.io address could read it, as they could the
-lists, so publish only pages you trust there.
+lists is not. The key stays in GitHub and in the sync service: it never reaches a
+device or the published page. To stop using a key, delete it in the Claude
+Console. Removing the GitHub secret alone leaves the service's copy in place.
 
 ## Same lists on every device
 
@@ -37,11 +41,11 @@ For example: add "Nuts" to Costco on your laptop, and it is on your phone at the
 store.
 
 This needs a free sync service of your own on Cloudflare. Until it is set up, the
-app syncs nothing and Settings does not mention it.
+app syncs nothing and Settings does not offer to sign in.
 
 - **Settings** first asks **Have you set this up before?** The first time,
-  answer **No**, type the setup password and tap **Create passkey**. 1Password or
-  Apple's Passwords keeps the passkey. After that, on any of your devices, answer
+  answer **No**, type the setup password and tap **Create passkey**. Your password
+  manager keeps the passkey. After that, on any of your devices, answer
   **Yes** and tap **Sign in with Face ID or Touch ID**. It asks only
   when signing in.
 - What you tick, rename or add on a device is kept when it signs in, even if it
@@ -60,12 +64,13 @@ app syncs nothing and Settings does not mention it.
   Something added on another device that this one has not seen yet is kept.
 - An open app looks for changes about every 20 seconds, and when you come back
   to it. With no internet, changes wait and go up later.
-- Let 1Password make the setup password. Wrong tries are not limited, so a
+- Let your password manager make the setup password. Wrong tries are not limited, so a
   made-up one could be guessed; a random one of 16 characters or more cannot.
   The service refuses anything shorter.
 - Changing the setup password, then publishing again, signs every device out and
   stops the old passkeys. Create a new passkey with the new password. Do this if
-  you lose a device, and remove that device from 1Password too.
+  you lose a device, and remove that device from your password manager too.
+- A signed-in device can also use talking, at your cost.
 
 The sync service holds your lists, and Cloudflare hosts it. The sign-in is kept
 in the browser's storage, which other pages under the same github.io address
@@ -109,11 +114,12 @@ which change is later. `app/merge.js` combines two copies; the app and the sync
 service both use it.
 
 The sync service is in `service/`. The tests run it on your computer, with no
-Cloudflare account. On `master`, GitHub publishes it with three secrets from the
-`service` environment (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and
-`SETUP_PASSWORD`) and writes its address into the app. With none of them set, it
-is skipped. With only some set, or if publishing the service fails, the app is
-not published either, so a phone never loses syncing by mistake.
+Cloudflare account. On `master`, GitHub publishes it with secrets from the
+`service` environment and writes its address into the app. It needs three:
+`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `SETUP_PASSWORD`. With none
+of them set, it is skipped. With only some set, or if publishing the service
+fails, the app is not published either, so a phone never loses syncing by
+mistake. A fourth, `CLAUDE_API_KEY`, is optional and turns on talking.
 
 A change merged into `master` is tested on GitHub and then published to GitHub
 Pages. If you add a file to `app/`, add it to the list in `app/sw.js` so it works

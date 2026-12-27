@@ -667,6 +667,10 @@ test('lets nobody in without the setup password, a passkey or a sign-in', async 
   const phone = await world.device();
   await createPasskey(phone, world.url, 'a guess');
   await expect(state(phone)).toHaveText('That setup password is wrong.');
+  // Above the password box, where it can be seen: below it can be off the screen.
+  await expect(state(phone)).toBeInViewport({ ratio: 1 });
+  const bottom = await state(phone).evaluate((node) => node.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual((await phone.getByLabel('Setup password').boundingBox()).y);
   expect(await phone.context().credentials.get()).toEqual([]);
 
   expect((await world.call('/lists')).status).toBe(401);

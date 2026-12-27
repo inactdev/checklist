@@ -1,4 +1,5 @@
-// The sync service: a free Cloudflare Worker that holds the lists.
+// The sync service: a free Cloudflare Worker that holds the lists, and asks
+// Claude when something is said.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "checklist-sync",
@@ -11,6 +12,7 @@
   "exports": { "Vault": { "type": "durable-object", "storage": "sqlite" } },
   // The only web page allowed to call the service, and so the one passkeys are for.
   "vars": { "ORIGIN": "https://inactdev.github.io" },
-  // Set from GitHub when publishing. Without it the deploy fails.
+  // Set from GitHub when publishing. Without it the deploy fails. CLAUDE_API_KEY
+  // is set the same way but is not required: without it only talking is off.
   "secrets": { "required": ["SETUP_PASSWORD"] }
 }

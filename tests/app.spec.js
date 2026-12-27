@@ -478,9 +478,9 @@ test('sideways with the keyboard up, the list and the talking box still have roo
   await expect(talkBox).toBeInViewport({ ratio: 0.98 });
   expect(await bottomOf(talkBox)).toBeLessThanOrEqual(190);
 
-  // With no key saved, a tap that lands on Show items says so.
+  // With no sync service set up, a tap that lands on Show items says so.
   await page.getByRole('button', { name: 'Show items' }).click();
-  await expect(page.getByRole('status')).toContainText('needs your Claude key');
+  await expect(page.getByRole('status')).toContainText('needs your sync service');
 
   await talkBox.blur();
   await seen(page, null);

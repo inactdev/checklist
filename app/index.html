@@ -68,12 +68,12 @@
             <button id="sync-no" type="button">No, this is the first time</button>
           </div>
           <div id="sync-again">
-            <p>1Password or Apple’s Passwords already has your passkey. Face ID or Touch ID opens it, so you don’t need the
+            <p>Your password manager already has your passkey. Face ID or Touch ID opens it, so you don’t need the
               setup password. No passkey yet? Tap Back and choose No.</p>
             <button id="sync-signin" type="button">Sign in with Face ID or Touch ID</button>
           </div>
           <div id="sync-first">
-            <p>Type your setup password once to create a passkey: a sign-in that 1Password or Apple’s Passwords keeps for
+            <p>Type your setup password once to create a passkey: a sign-in that your password manager keeps for
               you. After that, Face ID or Touch ID is all you need, on this and your other devices.</p>
             <p>Looking for the setup password? If you followed the setup steps, it is saved as “Checklist setup
               password”.</p>
@@ -98,15 +98,8 @@
       <a class="button" href="#/mic">Microphone test</a>
 
       <h2>Adding by talking</h2>
-      <p>What you say and the names of your lists are sent to Claude, made by Anthropic. It needs the internet and your own
-        Claude API key, and each use costs a little from your Claude balance.</p>
-      <form id="key-form">
-        <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Claude API key"
-          placeholder="Paste your Claude API key">
-        <button>Save key</button>
-      </form>
-      <p id="key-state" aria-live="polite"></p>
-      <button id="key-remove" type="button">Remove key</button>
+      <p>Your sync service sends what you say, and the names of your lists, to Claude, made by Anthropic. It needs the
+        internet and a signed-in device, and each use costs a little from your Claude balance.</p>
     </section>
   </main>
 

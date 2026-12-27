@@ -11,6 +11,7 @@
     "wrangler": "4.177.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@simplewebauthn/server": "14.2.1"
   }
 }

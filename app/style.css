@@ -305,8 +305,7 @@ textarea {
 }
 
 #preview-name,
-#sync-password,
-#key {
+#sync-password {
   width: 100%;
   margin-top: 0.5rem;
 }
