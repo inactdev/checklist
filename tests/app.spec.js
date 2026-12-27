@@ -41,6 +41,14 @@ const savedForOffline = (page) =>
     }
   });
 
+test('draws round tick circles, and puts white button text on the darker blue in dark mode', async ({ page, app }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await makeList(page, 'Packing', ['Socks']);
+  const circle = await box(page, 'Socks').boundingBox();
+  expect(circle.width).toBe(circle.height);
+  await expect(page.getByRole('button', { name: 'Add' })).toHaveCSS('background-color', 'rgb(10, 102, 214)');
+});
+
 test('makes lists, ticks items and shows progress, and remembers it all', async ({ page, app }) => {
   // Reload after each kind of change: a later change saves everything, which
   // would hide an earlier one that was not saved.
