@@ -263,6 +263,7 @@ test('a device loaded from an old backup deletes and undoes nothing when it firs
   await laptop.goto(`${world.url}#/settings`);
   laptop.once('dialog', (dialog) => dialog.accept());
   await laptop.getByLabel('Restore from a backup file').setInputFiles(backup);
+  await expect(laptop.locator('#message')).toHaveText('Restored 1 list.'); // moving on sooner cuts the restore off
   await open(laptop, world.url, 'Costco');
   await laptop.getByRole('button', { name: 'Edit' }).click();
   await laptop.getByRole('button', { name: 'Delete Chicken' }).click();
@@ -440,6 +441,7 @@ test('lists saved before times were kept undo nothing at the first sign-in', asy
     mimeType: 'application/json',
     buffer: Buffer.from(saved(['a', 'Groceries', '✓Corn', 'Soap'], ['b', 'Packing'])),
   });
+  await expect(laptop.locator('#message')).toHaveText('Restored 2 lists.'); // as above
   await signIn(laptop, world.url, phone);
 
   await comeBack(phone);
@@ -538,6 +540,7 @@ test('restoring a backup replaces the lists on every device, deleted ones too', 
     dialog.accept();
   });
   await phone.getByLabel('Restore from a backup file').setInputFiles(backup);
+  await expect(phone.locator('#message')).toHaveText('Restored 1 list.'); // as above
   await sent(phone, world);
   for (const page of [phone, laptop]) {
     await open(page, world.url, 'Costco');
