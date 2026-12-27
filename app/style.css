@@ -6,6 +6,8 @@
   --dim: #6b6b70;
   --line: #d9d9de;
   --accent: #0a66d6;
+  /* Behind white text. The same in dark mode, where --accent is too light for it. */
+  --fill: #0a66d6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -166,6 +168,7 @@ input[type='checkbox'] {
   width: 1.6rem;
   height: 1.6rem;
   margin: 0;
+  padding: 0; /* the text boxes' padding would widen it into an oval */
   border: 2px solid var(--dim);
   border-radius: 50%;
 }
@@ -242,7 +245,7 @@ button:disabled {
 }
 
 #add button {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 
@@ -281,7 +284,7 @@ select {
   justify-content: center;
   gap: 0.5rem;
   width: 100%;
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
   font-weight: 600;
 }
@@ -316,7 +319,12 @@ select {
   flex: none;
 }
 
-#preview-said {
+#talk-said {
+  text-align: center;
+}
+
+#preview-said,
+#talk-said {
   margin: 0 0 0.5rem;
   color: var(--dim);
   /* Two lines of a long sentence are enough to see whether it was heard right. */
@@ -324,6 +332,13 @@ select {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+
+/* With the keyboard up, what was heard makes room, so that Add stays in view. */
+@container (max-height: 32rem) {
+  #preview-said {
+    display: none;
+  }
 }
 
 #preview > #preview-items {
@@ -374,7 +389,7 @@ select {
 #sync-signin,
 #sync-form button,
 #preview-add {
-  background: var(--accent);
+  background: var(--fill);
   color: #fff;
 }
 

@@ -28,11 +28,14 @@ export function complete(data) {
   const next = structuredClone(data);
   next.lists.forEach((list, i) => {
     list.pos ??= i;
-    const seen = new Map();
+    const taken = new Set();
     list.items.forEach((item, j) => {
-      const nth = seen.get(item.text) ?? 0;
-      seen.set(item.text, nth + 1);
-      item.id ??= `${list.id}/${item.text}${nth ? `/${nth}` : ''}`;
+      const words = `${list.id}/${item.text}`;
+      item.id ??= words;
+      // Two items with one id would become one, so a taken id is replaced. The
+      // words "Corn/1" can ask for the id of a second "Corn".
+      for (let nth = 1; taken.has(item.id); nth++) item.id = `${words}/${nth}`;
+      taken.add(item.id);
       item.pos ??= j;
     });
   });

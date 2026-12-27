@@ -48,3 +48,12 @@ test('gives lists saved before syncing the same ids on every device', () => {
   expect(new Set(complete(old).lists[0].items.map((i) => i.id)).size).toBe(2);
   expect(shown(merge(old, old))).toEqual([['Costco', ['Corn', '✓Corn']]]);
 });
+
+test('keeps every item when the words "Corn/1" ask for the id of a second "Corn"', () => {
+  const costco = (items) => ({ version: 1, lists: [{ id: 'l', name: 'Costco', items }] });
+  const words = ['Corn', 'Corn', 'Corn/1'];
+  const old = costco(words.map((text) => ({ text, done: false })));
+  // The app used to save the second and third of these with one id.
+  const saved = costco(words.map((text, i) => ({ id: i ? 'l/Corn/1' : 'l/Corn', text, done: false })));
+  for (const data of [old, saved]) expect(shown(merge(data, data))).toEqual([['Costco', words]]);
+});

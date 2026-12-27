@@ -8,7 +8,7 @@ let editing = false;
 // What Claude found, waiting for Add: { said, target, name, items }, where target
 // is a list's id, NEW, or '' while no list is chosen.
 let pending = null;
-// While something said or typed is being worked on; aborting it gives it up.
+// While a recording or its words are being worked on; aborting it gives it up.
 let asking = null;
 // What the Talk button is doing: '' when it is only waiting to be tapped, then
 // 'waiting' for the microphone, 'listening' and 'working'.
@@ -171,7 +171,8 @@ function render() {
   $('talk-bar').hidden = noList || editing || !!pending;
   // Talking goes through the sync service, so with none there is no button.
   $('talk-button').hidden = !sync.offered;
-  $('talk-retry').hidden = !unsorted || !!asking;
+  $('talk-said').textContent = `You said: “${unsorted}”`;
+  $('talk-said').hidden = $('talk-retry').hidden = !unsorted || !!asking;
   $('talk-button').disabled = !!asking && talking !== 'listening';
   $('talk-button').className = talking;
   $('talk-label').textContent = TALK_LABEL[talking];
@@ -274,6 +275,7 @@ $('add').addEventListener('submit', (event) => {
   localStorage.removeItem(HALF_TYPED);
   if (name === 'list') {
     store.addItem(list.id, text);
+    unsorted = ''; // what failed was said instead of this
     say('');
     render();
     showNewest();
@@ -330,7 +332,6 @@ function say(message) {
 
 // Why talking cannot be done now, if it cannot.
 function cannotTalk() {
-  if (!sync.offered) return 'Talking needs your sync service, which isn’t set up yet.';
   if (!sync.signedIn()) return 'Talking needs you to be signed in. Sign in under Settings.';
   if (!navigator.onLine) return 'There’s no internet, and talking needs it.';
   return '';
@@ -340,7 +341,7 @@ function cannotTalk() {
 async function find(said, request) {
   const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request).catch((error) => {
     if (asking === request) unsorted = said;
-    throw new Error(`${error.message} You said: “${said}”`);
+    throw error;
   });
   const open = screen().list;
   const named = list && store.lists().find((l) => store.same(l.name, list));
@@ -387,7 +388,7 @@ document.addEventListener('visibilitychange', () => {
 $('talk-retry').addEventListener('click', () => {
   const said = unsorted;
   const problem = cannotTalk();
-  if (problem) return say(`${problem} You said: “${said}”`);
+  if (problem) return say(problem);
   talking = 'working';
   attempt((request) => find(said, request));
 });

@@ -103,6 +103,7 @@ const AT_COSTCO = ['Corn', 'Breakfast sausages', 'Sauerkraut', 'Chicken', 'Nuts'
 const TRIP = "For the trip I need socks, um, my phone charger, oh and don't let me forget the passport. Actually, skip the socks.";
 
 const again = (page) => page.getByRole('button', { name: 'Try again' });
+const failed = (page) => page.locator('#talk-said'); // the words kept to try again
 const question = (page) => page.locator('#preview-title');
 const addThem = (page) => page.locator('#preview-add');
 const target = (page) => page.getByRole('combobox', { name: 'List to add to' }).locator('option:checked');
@@ -282,7 +283,8 @@ test('says what went wrong in plain words, adds nothing and keeps the words', as
   for (const [reply, words] of cases) {
     claude.reply = reply;
     await talk(page, claude, 'corn');
-    await expect(message(page)).toHaveText(`${words} You said: “corn”`);
+    await expect(message(page)).toHaveText(words);
+    await expect(failed(page)).toHaveText('You said: “corn”');
     await expect(button(page)).toBeEnabled();
     await expect(again(page)).toBeVisible();
     await expect(found(page)).toHaveCount(0);
@@ -300,7 +302,8 @@ test('gives up on a slow answer and keeps the words', async ({ page, app, claude
   await expect(page.getByRole('button', { name: 'Working…' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeHidden(); // the list can't be deleted meanwhile
   await page.clock.fastForward(31_000);
-  await expect(message(page)).toHaveText('Claude took too long. Try again. You said: “corn”');
+  await expect(message(page)).toHaveText('Claude took too long. Try again.');
+  await expect(failed(page)).toHaveText('You said: “corn”');
 });
 
 test('drops an answer that arrives after leaving the screen', async ({ page, app, claude }) => {
@@ -393,8 +396,9 @@ test.describe('published before the Claude key was added', () => {
     await talk(page, claude, 'corn');
     await expect(message(page)).toHaveText(
       'Talking isn’t set up yet: your sync service has no Claude key. Add the CLAUDE_API_KEY secret in GitHub, ' +
-        'then publish again. You said: “corn”',
+        'then publish again.',
     );
+    await expect(failed(page)).toHaveText('You said: “corn”');
     await page.getByRole('link', { name: 'Settings' }).click();
     await expect(page.locator('#sync-state')).toContainText('Synced at');
     expect(claude.asked).toHaveLength(0);
@@ -569,12 +573,13 @@ test('Talk: keeps the words when Claude fails, to try again without talking', as
   await expect(again(page)).toBeHidden();
   claude.reply = failure(529, 'overloaded_error', 'Overloaded');
   await talk(page, claude, 'corn at Costco');
-  const busy = 'Claude is having trouble right now. Try again in a minute. You said: “corn at Costco”';
-  await expect(message(page)).toHaveText(busy);
+  await expect(message(page)).toHaveText('Claude is having trouble right now. Try again in a minute.');
+  await expect(failed(page)).toHaveText('You said: “corn at Costco”');
 
   await context.setOffline(true);
   await again(page).click();
-  await expect(message(page)).toHaveText('There’s no internet, and talking needs it. You said: “corn at Costco”');
+  await expect(message(page)).toHaveText('There’s no internet, and talking needs it.');
+  await expect(failed(page)).toHaveText('You said: “corn at Costco”');
   await context.setOffline(false);
   claude.reply = answer({ list: 'Costco', items: ['Corn'] });
   await again(page).click();
@@ -582,6 +587,43 @@ test('Talk: keeps the words when Claude fails, to try again without talking', as
   await expect(heard(page)).toHaveText('“corn at Costco”');
   await expect(again(page)).toBeHidden();
   expect(claude.recordings).toHaveLength(1);
+});
+
+test('Talk: a long sentence that could not be sorted leaves the list and both buttons in view', async ({ page, app, claude }) => {
+  await have(page, { Trip: Array.from({ length: 20 }, (_, i) => `Item ${i + 1}`) });
+  await open(page, 'Trip');
+  claude.reply = failure(529, 'overloaded_error', 'Overloaded');
+  await talk(page, claude, COSTCO.repeat(7)); // about a minute of talking
+  await expect(again(page)).toBeInViewport({ ratio: 0.98 });
+  expect((await failed(page).boundingBox()).height).toBeLessThan(50); // two lines
+  await expect(button(page)).toBeInViewport({ ratio: 0.98 });
+  await expect(page.locator('#add button')).toBeInViewport({ ratio: 0.98 });
+  await expect(page.locator('#rows li').nth(2)).toBeInViewport({ ratio: 0.98 });
+
+  // Typing the item instead puts the whole failure away.
+  await page.locator('#add-input').fill('Corn');
+  await page.locator('#add-input').press('Enter');
+  await expect(names(page).last()).toHaveText('Corn');
+  await expect(message(page)).toHaveText('');
+  await expect(failed(page)).toBeHidden();
+  await expect(again(page)).toBeHidden();
+});
+
+test('Talk: Add stays in view for a new list with the keyboard up', async ({ page, app, claude }) => {
+  claude.reply = answer({ list: 'Costco', items: ['Corn', 'Nuts'] });
+  await talk(page, claude, COSTCO);
+  await expect(heard(page)).toBeVisible();
+  await page.getByRole('textbox', { name: 'Name of the new list' }).focus();
+  // The test browsers have no keyboard: this reports what an iPhone does with one up.
+  for (const height of [460, 420]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => value });
+      visualViewport.dispatchEvent(new Event('resize'));
+    }, height);
+    await expect(addThem(page)).toBeInViewport({ ratio: 0.98 });
+    const { y, height: tall } = await addThem(page).boundingBox();
+    expect(y + tall).toBeLessThanOrEqual(height);
+  }
 });
 
 test('Talk: says why the microphone did not start', async ({ page, app }) => {
@@ -663,6 +705,9 @@ test('Talk: stretches across, above New list and New item, and stays with the ke
     expect(talkButton.y + talkButton.height).toBeLessThanOrEqual(form.y + 1);
   };
   await above(); // the first screen, over New list
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(button(page)).toHaveCSS('background-color', 'rgb(10, 102, 214)'); // the blue white text shows on
+  await page.emulateMedia({ colorScheme: 'light' });
   await have(page, { Trip: Array.from({ length: 30 }, (_, i) => `Item ${i + 1}`) });
   await open(page, 'Trip');
   await above();

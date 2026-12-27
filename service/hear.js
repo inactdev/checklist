@@ -20,7 +20,7 @@ export async function hear(ai, { audio }) {
     console.error('hear', error.message);
     throw new Refused(502, 'Your sync service couldn’t turn that into words. Try again.');
   }
-  // 2000 is as much as the talking box takes.
+  // No longer than /talk accepts.
   const text = result?.text?.trim().slice(0, 2000);
   if (!text) throw new Refused(422, 'Didn’t hear any words. Tap Talk and try again.');
   return { text };
