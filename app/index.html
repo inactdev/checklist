@@ -27,12 +27,6 @@
   </header>
 
   <main>
-    <form id="talk">
-      <textarea id="talk-input" rows="3" maxlength="2000" aria-label="Type what to add"
-        placeholder="Or type a sentence: “At Costco I need corn and nuts”"></textarea>
-      <button id="talk-send">Find my items</button>
-    </form>
-
     <ul id="rows"></ul>
     <p id="empty"></p>
 
@@ -93,7 +87,7 @@
     <select id="preview-list" aria-label="List to add to"></select>
     <input id="preview-name" maxlength="200" autocomplete="off" aria-label="Name of the new list" placeholder="Name of the new list">
     <ul id="preview-items"></ul>
-    <div id="preview-actions">
+    <div class="actions">
       <button id="preview-cancel" type="button">Cancel</button>
       <button id="preview-add" type="button">Add</button>
     </div>
@@ -101,6 +95,7 @@
 
   <div id="talk-bar">
     <p id="talk-message" role="status"></p>
+    <button id="talk-retry" type="button">Try again</button>
     <button id="talk-button" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <rect x="9" y="3" width="6" height="11" rx="3" />

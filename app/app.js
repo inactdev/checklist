@@ -16,13 +16,10 @@ let talking = '';
 // Ends the recording, while listening.
 let stopRecording = null;
 
+// The words Claude could not be asked about, to try again without saying them.
+let unsorted = '';
+
 const NEW = 'new';
-// What is in the talk box is kept on the phone, so that a problem, a visit to
-// Settings or closing the app does not lose it.
-const SAID = 'checklist-said';
-// The words Talk put in the box, since the app was opened. Talk replaces those
-// with what it hears next, and leaves anything else there alone.
-let spoken = '';
 // Each device once kept its own Claude key. The sync service has it now.
 localStorage.removeItem('checklist-claude-key');
 
@@ -115,8 +112,15 @@ function previewRow(text, index) {
 
 const newListLabel = () => (pending.name.trim() ? `New list: ${pending.name.trim()}` : 'New list…');
 
+// The question names the list, which may not be the one on screen.
+function heading() {
+  const name = pending.target === NEW ? pending.name.trim() : store.lists().find((l) => l.id === pending.target)?.name;
+  $('preview-title').textContent = !name ? 'Add these?' : pending.target === NEW ? `Add to a new list, ${name}?` : `Add to ${name}?`;
+}
+
 // Add waits for a list and at least one item.
 function checkPreview() {
+  heading();
   const hasList = pending.target === NEW ? !!pending.name.trim() : !!pending.target;
   $('preview-add').disabled = !hasList || !pending.items.some((text) => text.trim());
 }
@@ -164,13 +168,10 @@ function render() {
   $('empty').textContent = name === 'lists' ? 'No lists yet. Name your first one below.' : 'Nothing here yet.';
   $('empty').hidden = noList || entries.length > 0 || !!pending;
   $('add').hidden = noList || editing || !!pending;
-  $('talk').hidden = noList || editing || !!pending;
-  $('talk-input').readOnly = !!asking;
-  $('talk-send').disabled = !!asking;
-  $('talk-send').textContent = asking && !talking ? 'Working…' : 'Find my items';
   $('talk-bar').hidden = noList || editing || !!pending;
   // Talking goes through the sync service, so with none there is no button.
   $('talk-button').hidden = !sync.offered;
+  $('talk-retry').hidden = !unsorted || !!asking;
   $('talk-button').disabled = !!asking && talking !== 'listening';
   $('talk-button').className = talking;
   $('talk-label').textContent = TALK_LABEL[talking];
@@ -270,13 +271,25 @@ $('add').addEventListener('submit', (event) => {
   if (!text) return;
   const { name, list } = screen();
   $('add-input').value = '';
+  localStorage.removeItem(HALF_TYPED);
   if (name === 'list') {
     store.addItem(list.id, text);
+    say('');
     render();
     showNewest();
   } else {
     location.hash = `#/list/${store.addList(text)}`;
   }
+});
+
+// The version before this one had a box for a whole sentence, and kept what was
+// typed in it. A sentence left there goes in the New item box, and stays until it
+// is added or erased.
+const HALF_TYPED = 'checklist-said';
+const halfTyped = () => localStorage.getItem(HALF_TYPED) ?? '';
+$('add-input').value = halfTyped();
+$('add-input').addEventListener('input', () => {
+  if (halfTyped()) localStorage.setItem(HALF_TYPED, $('add-input').value);
 });
 
 // The end of the list, where new entries go, just above the New item box.
@@ -288,7 +301,7 @@ function showNewest() {
 // shorter. While a text box is in use, the app is fitted into the part that can
 // still be seen, so the New item box sits on the keyboard with the list above it.
 const view = window.visualViewport;
-const typing = () => document.activeElement.matches('textarea, input:not([type=checkbox])');
+const typing = () => document.activeElement.matches('input:not([type=checkbox])');
 
 function fit() {
   const { style } = document.documentElement;
@@ -300,16 +313,7 @@ function fit() {
     style.removeProperty('--height');
     style.removeProperty('--top');
   }
-  // With the keyboard up, the Talk button would take the room the list needs.
-  document.body.classList.toggle('typing', style.getPropertyValue('--height') !== '');
 }
-
-// Whether the talking box was the last text box used; CSS then drops the New
-// item box where room is short. It stays so until another box is used: bringing
-// it back as the talking box loses focus would cover Find my items mid-tap.
-addEventListener('focusin', () => {
-  if (typing()) document.body.classList.toggle('talking', document.activeElement === $('talk-input'));
-});
 
 view.addEventListener('scroll', fit);
 view.addEventListener('resize', () => {
@@ -324,15 +328,6 @@ function say(message) {
   $('talk-message').textContent = message;
 }
 
-const keep = () => localStorage.setItem(SAID, $('talk-input').value);
-$('talk-input').value = localStorage.getItem(SAID) ?? '';
-$('talk-input').addEventListener('input', keep);
-
-function fill(text) {
-  $('talk-input').value = text;
-  keep();
-}
-
 // Why talking cannot be done now, if it cannot.
 function cannotTalk() {
   if (!sync.offered) return 'Talking needs your sync service, which isn’t set up yet.';
@@ -343,20 +338,21 @@ function cannotTalk() {
 
 // Asks Claude which list and items are meant, and puts them up to be checked.
 async function find(said, request) {
-  // What was said or typed is in the box, so it can be tried again.
   const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request).catch((error) => {
-    throw kept(error);
+    if (asking === request) unsorted = said;
+    throw new Error(`${error.message} You said: “${said}”`);
   });
   const open = screen().list;
   const named = list && store.lists().find((l) => store.same(l.name, list));
   pending = { said, target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
 }
 
-// Runs one go at working out what was said or typed. Leaving the screen gives it
+// Runs one go at working out what was said. Leaving the screen gives it
 // up, and then nothing of it is shown.
 async function attempt(job) {
   const request = new AbortController();
   asking = request;
+  unsorted = '';
   say('');
   render();
   try {
@@ -369,8 +365,6 @@ async function attempt(job) {
   talking = '';
   render();
 }
-
-const kept = (error) => new Error(`${error.message} What you said is still here.`);
 
 // Gives up on what is under way, and turns the microphone off.
 function giveUp() {
@@ -390,12 +384,11 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 
-$('talk').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const said = $('talk-input').value.trim();
-  if (!said || asking) return;
+$('talk-retry').addEventListener('click', () => {
+  const said = unsorted;
   const problem = cannotTalk();
-  if (problem) return say(kept(new Error(problem)).message);
+  if (problem) return say(`${problem} You said: “${said}”`);
+  talking = 'working';
   attempt((request) => find(said, request));
 });
 
@@ -431,13 +424,7 @@ $('talk-button').addEventListener('click', () => {
     render();
     const said = await sync.hear(audio, request);
     if (asking !== request) return;
-    const box = $('talk-input').value.trim();
-    const typed = box === spoken ? '' : box;
-    if (!typed) fill((spoken = said));
-    await find(said, request).catch((error) => {
-      if (typed) fill(`${typed} ${said}`); // both, so that neither is lost
-      throw error;
-    });
+    await find(said, request);
   });
 });
 
@@ -458,20 +445,12 @@ $('preview-add').addEventListener('click', () => {
   // A "new" list with the name of one that is there goes into that one.
   const listId = pending.target === NEW ? (store.lists().find((l) => store.same(l.name, name))?.id ?? null) : pending.target;
   const id = store.addSpoken(listId, name, texts);
-  // A sentence typed before talking was not what got added, so it stays.
-  if ($('talk-input').value.trim() === pending.said) {
-    $('talk-input').value = '';
-    localStorage.removeItem(SAID);
-  }
   pending = null;
-  // Down to where the new items are.
-  if (screen().list?.id === id) {
-    render();
-    showNewest();
-  } else {
-    addEventListener('hashchange', showNewest, { once: true });
-    location.hash = `#/list/${id}`;
-  }
+  // The screen stays as it was, even when the items went to another list.
+  const what = texts.length > 3 ? `${texts.length} items` : new Intl.ListFormat('en-US', { type: 'conjunction' }).format(texts);
+  say(`Added ${what} to ${store.lists().find((l) => l.id === id).name}.`);
+  render();
+  if (screen().list?.id === id) showNewest();
 });
 
 $('preview-cancel').addEventListener('click', () => {
@@ -533,9 +512,10 @@ $('restore').addEventListener('change', async () => {
 addEventListener('hashchange', () => {
   editing = false;
   pending = null;
+  unsorted = '';
   giveUp();
   say('');
-  $('add-input').value = '';
+  $('add-input').value = halfTyped();
   $('sync-password').value = '';
   setUpBefore = null;
   syncProblem = '';

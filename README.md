@@ -8,19 +8,23 @@ unticked again.
 
 ## Add by talking
 
-Tap the big **Talk** button, say it the way you would ("At Costco I need corn,
-chicken and, um, nuts") and tap the button again. By itself, the app then shows
-what it heard and **New list: Costco** (or your Costco list, if you have one) with
-Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
+Tap **Talk**, say it the way you would ("At Costco I need corn, chicken and, um,
+nuts") and tap the button again. By itself, the app then asks **Add to Costco?**
+and shows Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
 
-You can also type a sentence like that into the box at the top and tap **Find my
-items**.
+Talk is just above **New item** and **New list**, and works for any list from any
+screen. While you are in Costco, say "put the toothbrush in the packing list":
+the app asks **Add to Packing?**, and after **Add** you are still in Costco, with
+"Added Toothbrush to Packing." above the button.
 
 - An item already on the list is not added twice. If it was ticked, it is unticked.
 - If you name no list, it uses the one you have open, or asks which.
 - A recording stops by itself after a minute. If you leave the app while talking,
   it is dropped and nothing is sent.
-- Typing in **New item** or **New list** still works as before, with no internet.
+- If your words were heard but could not be sorted into items, **Try again** sends
+  them again, with no need to repeat them.
+- Typing in **New item** or **New list** adds exactly what you type, as one item or
+  list, with no internet needed.
 
 Talking goes through your sync service (below), so it needs that set up and the
 device signed in. The service turns your voice into words with Whisper on
