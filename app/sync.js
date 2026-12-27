@@ -117,7 +117,7 @@ const described = (credential) => ({ ...credential, id: toBytes(credential.id) }
 // What went wrong with the phone's passkey screen. The error's name is kept, as
 // it is what tells one failure from another.
 function passkeyProblem(error) {
-  if (error.name === 'InvalidStateError') return 'There is already a passkey for this. Tap “Sign in with Face ID”.';
+  if (error.name === 'InvalidStateError') return 'There is already a passkey for this. Tap “Sign in with Face ID or Touch ID”.';
   return `The passkey didn’t work (${error.name}). Nothing was changed.`;
 }
 
@@ -143,7 +143,7 @@ async function passkey(kind, options) {
             },
           });
   } catch (error) {
-    throw new Error(passkeyProblem(error));
+    throw Object.assign(new Error(passkeyProblem(error)), { alreadyMade: error.name === 'InvalidStateError' });
   }
   const { response } = credential;
   const names =

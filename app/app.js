@@ -170,6 +170,8 @@ function render() {
   renderSync();
 }
 
+// The answer to "Have you set this up before?": true, false, or null until given.
+let setUpBefore = null;
 // Why syncing or signing in failed, or when it last worked.
 let syncProblem = '';
 let signingIn = false;
@@ -181,6 +183,11 @@ function renderSync() {
   $('stored').textContent = `Your lists are ${where}. Save a backup file now and then, and keep it somewhere safe.`;
   $('sync').hidden = !sync.offered;
   $('sync-out').hidden = tokened;
+  if (tokened) setUpBefore = null; // so that signing out asks again
+  $('sync-question').hidden = setUpBefore !== null;
+  $('sync-again').hidden = setUpBefore !== true;
+  $('sync-first').hidden = setUpBefore !== false;
+  $('sync-back').hidden = setUpBefore === null;
   $('sync-signout').hidden = !tokened;
   // Nothing can be changed while the lists are being fetched. The passkey screen
   // before that may never answer, so the app stays usable behind it.
@@ -202,11 +209,24 @@ async function signIn(how) {
     await how();
   } catch (error) {
     syncProblem = error.message;
+    // The service said no, to the password or to a passkey it no longer knows:
+    // the password box is what helps. A passkey already there only needs using.
+    if (error.status === 401) setUpBefore = false;
+    if (error.alreadyMade) setUpBefore = true;
   }
   signingIn = false;
   render();
 }
 
+function answer(value) {
+  setUpBefore = value;
+  syncProblem = '';
+  renderSync();
+}
+
+$('sync-yes').addEventListener('click', () => answer(true));
+$('sync-no').addEventListener('click', () => answer(false));
+$('sync-back').addEventListener('click', () => answer(null));
 $('sync-signin').addEventListener('click', () => signIn(sync.signIn));
 
 $('sync-form').addEventListener('submit', (event) => {
@@ -423,6 +443,7 @@ addEventListener('hashchange', () => {
   $('add-input').value = '';
   $('key').value = '';
   $('sync-password').value = '';
+  setUpBefore = null;
   syncProblem = '';
   $('message').textContent = '';
   render();

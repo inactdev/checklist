@@ -72,8 +72,15 @@ async function makeList(page, url, name, items) {
   for (const item of items) await add(page, item);
 }
 
+// Signs in as someone who has set this up before, from the question in Settings.
+async function faceID(page) {
+  await page.getByRole('button', { name: 'Yes' }).click();
+  await page.getByRole('button', { name: 'Sign in with Face ID or Touch ID' }).click();
+}
+
 async function createPasskey(page, url, password = PASSWORD) {
   await page.goto(`${url}#/settings`);
+  await page.getByRole('button', { name: 'No, this is the first time' }).click();
   await page.getByLabel('Setup password').fill(password);
   await page.getByRole('button', { name: 'Create passkey' }).click();
 }
@@ -84,7 +91,7 @@ async function signIn(page, url, from) {
     await page.context().credentials.create(passkey.rpId, passkey);
   }
   await page.goto(`${url}#/settings`);
-  await page.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(page);
   await expect(state(page)).toContainText('Synced at');
 }
 
@@ -226,7 +233,7 @@ test('tidying a signed-out device deletes and undoes nothing elsewhere', async (
   await makeList(laptop, world.url, 'Costco', ['corn', 'Eggs']);
 
   await laptop.goto(`${world.url}#/settings`);
-  await laptop.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(laptop);
   await expect(state(laptop)).toContainText('Synced at');
   await comeBack(phone);
   for (const page of [phone, laptop]) {
@@ -317,7 +324,7 @@ test('changes not yet sent survive a chosen sign-out', async ({ world }) => {
   phone.once('dialog', (dialog) => dialog.accept());
   await phone.getByRole('button', { name: 'Sign out of sync' }).click();
   await offline(phone, false);
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Synced at');
   await open(other, world.url, 'Costco');
   await expect(names(other)).toHaveText(['Corn']);
@@ -332,7 +339,7 @@ test('is not signed in until the lists arrive, and keeps what is ticked meanwhil
   // The passkey gets through, the lists do not.
   let down = true;
   await phone.route(`${world.address}/lists`, (route) => (down ? route.abort() : route.continue()));
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Nothing is synced yet');
   await expect(state(phone)).not.toContainText('Changes are kept');
   await expect(phone.locator('#stored')).toContainText('only on this phone');
@@ -361,12 +368,12 @@ test('a sign-out after a half-finished sign-in passes on no deletions', async ({
   // The passkey gets through, the lists do not, and the person gives up.
   await phone.route(`${world.address}/lists`, (route) => route.abort());
   await phone.goto(`${world.url}#/settings`);
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Nothing is synced yet');
   await signOut();
 
   await phone.unroute(`${world.address}/lists`);
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Synced at');
   await open(other, world.url, 'Costco');
   await expect(names(other)).toHaveText(['Corn', 'Soap']);
@@ -419,7 +426,7 @@ test('lists saved before times were kept undo nothing at the first sign-in', asy
   const phone = await world.device();
   await phone.evaluate(
     (data) => localStorage.setItem('checklist', data),
-    saved(['a', 'Costco', 'Corn', '✓Soap'], ['b', 'Packing']),
+    saved(['b', 'Packing'], ['a', 'Costco', '✓Soap', 'Corn']),
   );
   await phone.reload();
   await createPasskey(phone, world.url);
@@ -432,16 +439,16 @@ test('lists saved before times were kept undo nothing at the first sign-in', asy
   await laptop.getByLabel('Restore from a backup file').setInputFiles({
     name: 'backup.json',
     mimeType: 'application/json',
-    buffer: Buffer.from(saved(['b', 'Packing'], ['a', 'Groceries', 'Soap', '✓Corn'])),
+    buffer: Buffer.from(saved(['a', 'Groceries', '✓Corn', 'Soap'], ['b', 'Packing'])),
   });
   await signIn(laptop, world.url, phone);
 
   await comeBack(phone);
   for (const page of [phone, laptop]) {
     await page.goto(world.url);
-    await expect(names(page)).toHaveText(['Costco', 'Packing']);
+    await expect(names(page)).toHaveText(['Packing', 'Costco']);
     await open(page, world.url, 'Costco');
-    await expect(names(page)).toHaveText(['Corn', 'Soap']);
+    await expect(names(page)).toHaveText(['Soap', 'Corn']);
     await expect(box(page, 'Corn')).not.toBeChecked();
     await expect(box(page, 'Soap')).toBeChecked();
   }
@@ -539,7 +546,7 @@ test('restoring a backup replaces the lists on every device, deleted ones too', 
   }
 });
 
-test('asks for Face ID only to sign in, and signs out', async ({ world }) => {
+test('asks for the passkey only to sign in, and signs out', async ({ world }) => {
   const phone = await world.device();
   await createPasskey(phone, world.url);
   await expect(state(phone)).toContainText('Synced at');
@@ -560,8 +567,62 @@ test('asks for Face ID only to sign in, and signs out', async ({ world }) => {
     .poll(async () => (await world.call('/lists', { headers: { authorization: `Bearer ${token}` } })).status)
     .toBe(401);
 
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Synced at');
+});
+
+test('asks one question before showing how to sign in', async ({ world }) => {
+  const phone = await world.device();
+  await phone.goto(`${world.url}#/settings`);
+  const button = (name) => phone.getByRole('button', { name, exact: true });
+  const password = phone.getByLabel('Setup password');
+  const asks = async () => {
+    await expect(phone.getByRole('heading', { name: 'Have you set this up before' })).toBeVisible();
+    for (const hidden of [button('Sign in with Face ID or Touch ID'), button('Create passkey'), password, button('Back')]) {
+      await expect(hidden).toBeHidden();
+    }
+  };
+
+  await asks();
+  await button('Yes').click();
+  await expect(button('Sign in with Face ID or Touch ID')).toBeVisible();
+  await expect(phone.getByText('No passkey yet? Tap Back and choose No.')).toBeVisible();
+  await expect(password).toBeHidden();
+  await button('Back').click();
+  await asks();
+  await button('No, this is the first time').click();
+  await expect(password).toBeVisible();
+  await expect(button('Sign in with Face ID or Touch ID')).toBeHidden();
+
+  // Another visit to Settings starts from the question again.
+  await phone.getByRole('link', { name: 'Lists' }).click();
+  await phone.getByRole('link', { name: 'Settings' }).click();
+  await asks();
+
+  // So does signing out.
+  await button('No, this is the first time').click();
+  await password.fill(PASSWORD);
+  await button('Create passkey').click();
+  await expect(state(phone)).toContainText('Synced at');
+  phone.once('dialog', (dialog) => dialog.accept());
+  await button('Sign out of sync').click();
+  await asks();
+});
+
+test('offers to sign in when the passkey is already there', async ({ world }) => {
+  const phone = await world.device();
+  await phone.goto(`${world.url}#/settings`);
+  // What a passkey app answers when asked to make one it already has.
+  await phone.evaluate(() => {
+    navigator.credentials.create = async () => {
+      throw new DOMException('no', 'InvalidStateError');
+    };
+  });
+  await phone.getByRole('button', { name: 'No, this is the first time' }).click();
+  await phone.getByLabel('Setup password').fill(PASSWORD);
+  await phone.getByRole('button', { name: 'Create passkey' }).click();
+  await expect(state(phone)).toContainText('There is already a passkey');
+  await expect(phone.getByRole('button', { name: 'Sign in with Face ID or Touch ID' })).toBeVisible();
 });
 
 test('a new setup password signs every device out and stops the old passkeys', async ({ world }) => {
@@ -576,9 +637,11 @@ test('a new setup password signs every device out and stops the old passkeys', a
   await expect(phone.locator('#sync-note')).toContainText('Signed out of sync. Sign in again in Settings.');
 
   await phone.getByRole('link', { name: 'Settings' }).click();
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('doesn’t know that passkey');
-  await createPasskey(phone, world.url, 'another long password');
+  // The box for the new password is already there.
+  await phone.getByLabel('Setup password').fill('another long password');
+  await phone.getByRole('button', { name: 'Create passkey' }).click();
   await expect(state(phone)).toContainText('Synced at');
 });
 
@@ -612,9 +675,9 @@ test('lets nobody in without the setup password, a passkey or a sign-in', async 
   expect((await world.call('/signin/options', { body: {}, from: 'https://example.com' })).status).toBe(403);
   // A passkey the service was never told about is turned away.
   await phone.context().credentials.create('localhost');
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await phone.getByRole('button', { name: 'Back', exact: true }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('doesn’t know that passkey');
-
 });
 
 test('a challenge anyone can ask for cannot make a passkey', async ({ world }) => {
@@ -659,7 +722,7 @@ test('strangers cannot get in the way of signing in', async ({ world }) => {
     }
     await route.continue();
   });
-  await phone.getByRole('button', { name: 'Sign in with Face ID' }).click();
+  await faceID(phone);
   await expect(state(phone)).toContainText('Synced at');
 });
 
@@ -672,6 +735,7 @@ test('says when the passkey does not work, and leaves the lists alone', async ({
       throw new DOMException('no', 'NotAllowedError');
     };
   });
+  await phone.getByRole('button', { name: 'No, this is the first time' }).click();
   await phone.getByLabel('Setup password').fill(PASSWORD);
   await phone.getByRole('button', { name: 'Create passkey' }).click();
   await expect(state(phone)).toHaveText('The passkey didn’t work (NotAllowedError). Nothing was changed.');
