@@ -436,7 +436,7 @@ test('keeps the title, the newest items and the New item box above the keyboard'
 
 test('the talking box has room for all of its hint', async ({ page, app }) => {
   await makeList(page, 'Packing', []);
-  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
+  const talkBox = page.getByRole('textbox', { name: 'Type what to add' });
   const height = async () => (await talkBox.boundingBox()).height;
   const empty = await height();
   // The hint typed in as words shows how much room it takes.
@@ -469,7 +469,7 @@ test('sideways with the keyboard up, the list and the talking box still have roo
   await seen(page, 190);
   await twoNewestShow(page);
 
-  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
+  const talkBox = page.getByRole('textbox', { name: 'Type what to add' });
   await talkBox.fill('At Costco I need corn, breakfast sausages, sauerkraut, chicken and nuts. '.repeat(4));
   await talkBox.focus();
   await seen(page, 190);
@@ -478,8 +478,8 @@ test('sideways with the keyboard up, the list and the talking box still have roo
   await expect(talkBox).toBeInViewport({ ratio: 0.98 });
   expect(await bottomOf(talkBox)).toBeLessThanOrEqual(190);
 
-  // With no sync service set up, a tap that lands on Show items says so.
-  await page.getByRole('button', { name: 'Show items' }).click();
+  // With no sync service set up, a tap that lands on Find my items says so.
+  await page.getByRole('button', { name: 'Find my items' }).click();
   await expect(page.getByRole('status')).toContainText('needs your sync service');
 
   await talkBox.blur();
@@ -500,7 +500,7 @@ test('a very long list name does not push the list off the screen', async ({ pag
 
 test('tapping New item with the keyboard already up jumps to the newest item', async ({ page, app }) => {
   await longList(page);
-  await page.getByRole('textbox', { name: 'Say what to add' }).focus();
+  await page.getByRole('textbox', { name: 'Type what to add' }).focus();
   await seen(page, 420);
   const last = page.locator('#rows li').last();
   await expect(last).not.toBeInViewport();

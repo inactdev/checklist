@@ -55,6 +55,8 @@ body {
 
 header,
 main,
+#preview,
+#talk-bar,
 #add {
   padding-right: max(1rem, env(safe-area-inset-right));
   padding-left: max(1rem, env(safe-area-inset-left));
@@ -68,16 +70,18 @@ main {
   padding-bottom: 1rem;
 }
 
-/* With no New item box under it, the end has to clear the bottom of the phone. */
-main:has(+ #add[hidden]) {
+/* With nothing under it, the end has to clear the bottom of the phone. */
+main:has(+ #preview[hidden] ~ #add[hidden]) {
   padding-bottom: calc(2rem + env(safe-area-inset-bottom));
 }
 
 /* With the phone sideways and the keyboard up, there is only room for what is
-   in use: the title goes, and so does the New item box while talking. */
+   in use: the title goes, so does the New item box while talking, and otherwise
+   what was said about talking. */
 @container (max-height: 18rem) {
   header,
-  .talking #add {
+  .talking #add,
+  body:not(.talking) #talk-bar {
     display: none;
   }
 }
@@ -273,12 +277,97 @@ textarea {
   margin-top: 0.5rem;
 }
 
+/* Nothing to find while the box is empty, and the list can use the room. */
+#talk-input:placeholder-shown + button {
+  display: none;
+}
+
+#talk-bar {
+  padding-top: 0.5rem;
+}
+
 #talk-message {
-  margin: 0.5rem 0 0;
+  margin: 0 0 0.5rem;
+  color: var(--dim);
+  text-align: center;
 }
 
 #talk-message:empty {
   display: none;
+}
+
+#talk-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 4.5rem;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+#talk-button svg {
+  width: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#talk-button.listening {
+  background: #d70015;
+}
+
+#talk-button.listening svg {
+  display: none;
+}
+
+.typing #talk-button {
+  display: none;
+}
+
+/* What was found takes at most this much, leaving the list in view above it. The
+   items scroll, so that Add is always on screen. */
+#preview {
+  display: flex;
+  flex-direction: column;
+  max-height: 65%;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+#preview > * {
+  flex: none;
+}
+
+#preview-said {
+  margin: 0 0 0.5rem;
+  color: var(--dim);
+  /* Two lines of a long sentence are enough to see whether it was heard right. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+#preview > #preview-items {
+  flex: 0 1 auto;
+  min-height: 3.5rem;
+  overflow-y: auto;
+  margin: 0.5rem 0;
+}
+
+#preview-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+#preview-actions button {
+  flex: 1;
 }
 
 #preview h2,
@@ -319,7 +408,6 @@ textarea {
 }
 
 #reset,
-#preview > button,
 #settings button,
 .button {
   display: flex;
@@ -339,14 +427,4 @@ textarea {
 
 a.button {
   text-decoration: none;
-}
-
-#mic button {
-  width: 100%;
-  background: var(--accent);
-  color: #fff;
-}
-
-#mic audio {
-  width: 100%;
 }

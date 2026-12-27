@@ -3,17 +3,17 @@
 // app and the service do with an answer, not how well Claude understands speech.
 import { test as base, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 import { start } from './server.js';
+import { workers } from './service.js';
 
 // The stand-in service needs nothing from Cloudflare.
 process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
 
 const API = 'https://api.anthropic.com/v1/messages';
+const SPEECH = 'https://workers-ai.test/run';
 const KEY = 'sk-ant-test-key';
 const PASSWORD = 'a long setup password';
-const config = fileURLToPath(new URL('../service/wrangler.jsonc', import.meta.url));
 
 const answer = (result, stop_reason = 'end_turn') => ({
   json: {
@@ -33,11 +33,16 @@ const test = base.extend({
   // What the service sent, and what the stand-in says back. The service's calls
   // to the outside come through this process's fetch.
   claude: async ({}, use) => {
-    const claude = { asked: [], reply: answer({ list: null, items: ['Corn'] }) };
+    // `words` and `recordings` are the same for the speech model.
+    const claude = { asked: [], reply: answer({ list: null, items: ['Corn'] }), recordings: [], words: { text: '' } };
     const real = globalThis.fetch;
     let end;
     const ended = new Promise((resolve) => (end = resolve));
     globalThis.fetch = async (url, init) => {
+      if (String(url) === SPEECH) {
+        claude.recordings.push(await new Response(init.body).json());
+        return Response.json(claude.words);
+      }
       if (String(url) !== API) return real(url, init);
       claude.asked.push({ headers: Object.fromEntries(init.headers), body: await init.json() });
       const reply = await Promise.race([claude.reply, ended]);
@@ -56,7 +61,7 @@ const test = base.extend({
     const app = await start();
     const vars = { ORIGIN: new URL(app.url).origin };
     const secrets = { SETUP_PASSWORD: PASSWORD, ...(secret && { CLAUDE_API_KEY: secret }) };
-    const service = createTestHarness({ workers: [{ configPath: config, vars, secrets }] });
+    const service = createTestHarness({ workers: workers(vars, secrets) });
     const address = (await service.listen()).url.origin;
     app.release.edit = (name, body) => (name === 'config.js' ? `export const SERVICE = '${address}';` : body);
     await context.credentials.install();
@@ -76,9 +81,14 @@ const test = base.extend({
           headers: { origin: from, ...(token && { authorization: `Bearer ${token}` }) },
           body: JSON.stringify(body),
         }),
+      hear: (token, body, from = vars.ORIGIN) =>
+        fetch(`${address}/hear`, {
+          method: 'POST',
+          headers: { origin: from, ...(token && { authorization: `Bearer ${token}` }) },
+          body: JSON.stringify(body),
+        }),
       // The same service, published again with other secrets.
-      publish: (more) =>
-        service.update({ workers: [{ configPath: config, vars, secrets: { ...secrets, ...more } }] }),
+      publish: (more) => service.update({ workers: workers(vars, { ...secrets, ...more }) }),
     });
     await service.close();
     await app.stop();
@@ -91,8 +101,8 @@ const COSTCO = 'At Costco, I need to make sure that I get corn, breakfast sausag
 const AT_COSTCO = ['Corn', 'Breakfast sausages', 'Sauerkraut', 'Chicken', 'Nuts', 'Protein shakes'];
 const TRIP = "For the trip I need socks, um, my phone charger, oh and don't let me forget the passport. Actually, skip the socks.";
 
-const box = (page) => page.getByRole('textbox', { name: 'Say what to add' });
-const show = (page) => page.getByRole('button', { name: 'Show items' });
+const box = (page) => page.getByRole('textbox', { name: 'Type what to add' });
+const show = (page) => page.getByRole('button', { name: 'Find my items' });
 const addThem = (page) => page.locator('#preview-add');
 const target = (page) => page.getByRole('combobox', { name: 'List to add to' }).locator('option:checked');
 const found = (page) => page.locator('#preview-items input');
@@ -405,4 +415,239 @@ test('a typed item is added exactly as typed, with no key or Claude', async ({ p
   await page.getByRole('button', { name: 'Add' }).click();
   await expect(names(page)).toHaveText(['Bread and butter, sliced']);
   expect(claude.asked).toHaveLength(0);
+});
+
+// The Talk button. The test browsers have no microphone, so a stand-in plays it,
+// and the speech model is played as Claude is: these check what the app and the
+// service do with a recording and its words, not whether an iPhone records or
+// how well Whisper hears.
+
+// window.phone says how many times the microphone was asked for and whether it
+// is on. Set `answer` to make the next request wait, or to refuse it.
+function standIn() {
+  const phone = (window.phone = { asked: 0, on: 0, answer: null });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: {
+      async getUserMedia() {
+        phone.asked++;
+        await phone.answer;
+        phone.on++;
+        return { getTracks: () => [{ stop: () => phone.on-- }] };
+      },
+    },
+  });
+  window.MediaRecorder = class {
+    mimeType = 'audio/mp4';
+    state = 'inactive';
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      this.state = 'inactive';
+      setTimeout(() => {
+        this.ondataavailable({ data: new Blob(['what was said']) });
+        this.onstop();
+      });
+    }
+  };
+}
+
+const button = (page) => page.locator('#talk-button');
+const heard = (page) => page.locator('#preview-said');
+const microphone = (page) => page.evaluate(() => [window.phone.asked, window.phone.on]);
+
+// The app, opened again with the stand-in microphone.
+async function withMicrophone(page) {
+  await page.addInitScript(standIn);
+  await page.reload();
+  await expect(button(page)).toHaveText('Talk');
+}
+
+// Tap, say it, tap again.
+async function speak(page) {
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await button(page).click();
+}
+
+test('Talk: tap, speak, tap again, and the items show by themselves', async ({ page, app, claude }) => {
+  await have(page, { Packing: ['Secret item'] });
+  await withMicrophone(page);
+  claude.words = { text: ' At Costco, I need corn and nuts.' };
+  claude.reply = answer({ list: 'Costco', items: ['Corn', 'Nuts'] });
+
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await expect(message(page)).toHaveText('Your words show when you finish.');
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeHidden();
+  expect(await microphone(page)).toEqual([1, 1]);
+  expect(claude.recordings).toHaveLength(0); // nothing is sent while talking
+  await button(page).click();
+
+  await expect.poll(() => values(found(page))).toEqual(['Corn', 'Nuts']);
+  await expect(target(page)).toHaveText('New list: Costco');
+  await expect(heard(page)).toHaveText('“At Costco, I need corn and nuts.”');
+  expect(await microphone(page)).toEqual([1, 0]); // the microphone is off again
+  expect(claude.recordings).toEqual([
+    {
+      model: '@cf/openai/whisper-large-v3-turbo',
+      input: { audio: Buffer.from('what was said').toString('base64'), language: 'en', vad_filter: true },
+    },
+  ]);
+  expect(claude.asked[0].body.messages[0].content).toBe(
+    JSON.stringify({ lists: ['Packing'], said: 'At Costco, I need corn and nuts.' }),
+  );
+  expect(await lists(page)).toHaveLength(1); // nothing added yet
+
+  await addThem(page).click();
+  await expect(page.getByRole('heading', { name: 'Costco' })).toBeVisible();
+  await expect(names(page)).toHaveText(['Corn', 'Nuts']);
+  await expect(button(page)).toHaveText('Talk');
+  await expect(box(page)).toHaveValue('');
+});
+
+test('Talk: the list stays in view while talking and while checking', async ({ page, app, claude }) => {
+  const items = Array.from({ length: 20 }, (_, i) => `Item ${i + 1}`);
+  await have(page, { Costco: items });
+  await withMicrophone(page);
+  await open(page, 'Costco');
+  claude.words = { text: 'corn, nuts and more' };
+  claude.reply = answer({ list: null, items: ['Corn', 'Nuts', 'Eggs', 'Milk', 'Soap', 'Foil', 'Rice', 'Salt'] });
+  const first = page.locator('#rows li').first();
+
+  await expect(button(page)).toBeInViewport({ ratio: 0.98 });
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await expect(first).toBeInViewport({ ratio: 0.98 });
+  await button(page).click();
+
+  await expect(found(page)).toHaveCount(8);
+  await expect(first).toBeInViewport({ ratio: 0.98 });
+  await expect(addThem(page)).toBeInViewport({ ratio: 0.98 });
+  // More items than fit scroll among themselves, down to the last one.
+  await found(page).last().scrollIntoViewIfNeeded();
+  await expect(found(page).last()).toBeInViewport({ ratio: 0.98 });
+  await expect(addThem(page)).toBeInViewport({ ratio: 0.98 });
+
+  await addThem(page).click();
+  // Down to where the new items are.
+  await expect(names(page).last()).toHaveText('Salt');
+  await expect(names(page).last()).toBeInViewport({ ratio: 0.98 });
+});
+
+test('Talk: stops by itself after a minute', async ({ page, app, claude }) => {
+  await page.addInitScript(standIn);
+  await page.clock.install();
+  await page.reload();
+  claude.words = { text: 'corn' };
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await page.clock.fastForward(59_000);
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await page.clock.fastForward(2_000);
+  await expect.poll(() => values(found(page))).toEqual(['Corn']);
+});
+
+test('Talk: says what went wrong with the recording, and can be tried again', async ({ page, app, claude }) => {
+  await have(page, { Trip: [] });
+  await withMicrophone(page);
+  const cases = [
+    [{ error: '3036: You have used up your daily free allocation of 10,000 neurons.' }, 'Today’s free talking time is used up. You can still type.'],
+    [{ error: '3040: Capacity temporarily exceeded' }, 'Your sync service couldn’t turn that into words. Try again.'],
+    [{ text: ' ' }, 'Didn’t hear any words. Tap Talk and try again.'],
+  ];
+  for (const [words, said] of cases) {
+    claude.words = words;
+    await speak(page);
+    await expect(message(page)).toHaveText(said);
+    await expect(button(page)).toHaveText('Talk');
+    await expect(button(page)).toBeEnabled();
+  }
+  expect(claude.asked).toHaveLength(0);
+  expect(await microphone(page)).toEqual([3, 0]);
+});
+
+test('Talk: keeps the words when Claude fails, to try again without talking', async ({ page, app, claude }) => {
+  await withMicrophone(page);
+  claude.words = { text: 'corn at Costco' };
+  claude.reply = failure(529, 'overloaded_error', 'Overloaded');
+  await speak(page);
+  await expect(message(page)).toHaveText('Claude is having trouble right now. Try again in a minute. What you said is still here.');
+  await expect(box(page)).toHaveValue('corn at Costco');
+  claude.reply = answer({ list: 'Costco', items: ['Corn'] });
+  await show(page).click();
+  await expect.poll(() => values(found(page))).toEqual(['Corn']);
+  expect(claude.recordings).toHaveLength(1);
+});
+
+test('Talk: says why the microphone did not start', async ({ page, app }) => {
+  await withMicrophone(page);
+  await page.evaluate(() => {
+    window.phone.answer = Promise.reject(new DOMException('no', 'NotAllowedError'));
+    window.phone.answer.catch(() => {});
+  });
+  await button(page).click();
+  await expect(message(page)).toHaveText('The microphone did not start (NotAllowedError).');
+  await page.evaluate(() => (window.phone.answer = null));
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await expect(message(page)).toHaveText('Your words show when you finish.');
+});
+
+test('Talk: leaving the screen turns the microphone off and sends nothing', async ({ page, app, claude }) => {
+  await have(page, { Trip: [] });
+  await withMicrophone(page);
+  await open(page, 'Trip');
+  await button(page).click();
+  await expect(button(page)).toHaveText('Listening… tap when done');
+  await page.getByRole('link', { name: 'Lists' }).click();
+  await expect(button(page)).toHaveText('Talk');
+  await expect.poll(() => microphone(page)).toEqual([1, 0]);
+  await expect(message(page)).toHaveText('');
+
+  // The same while the phone is still asking to use the microphone.
+  await page.evaluate(() => {
+    window.phone.answer = new Promise((resolve) => (window.allow = resolve));
+  });
+  await button(page).click();
+  await expect(button(page)).toHaveText('Waiting for the microphone…');
+  await expect(button(page)).toBeDisabled();
+  await open(page, 'Trip');
+  await page.evaluate(() => window.allow());
+  await expect.poll(() => microphone(page)).toEqual([2, 0]);
+  await expect(button(page)).toHaveText('Talk');
+  await page.waitForTimeout(500);
+  expect(claude.recordings).toHaveLength(0);
+});
+
+test('Talk: does not ask for the microphone when talking cannot work', async ({ page, app, context }) => {
+  await withMicrophone(page);
+  await context.setOffline(true);
+  await button(page).click();
+  await expect(message(page)).toHaveText('There’s no internet, and talking needs it.');
+  await context.setOffline(false);
+  await page.getByRole('link', { name: 'Settings' }).click();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Sign out of sync' }).click();
+  await expect(button(page)).toBeHidden(); // nothing to add to in Settings
+  await page.getByRole('link', { name: 'Lists' }).click();
+  await button(page).click();
+  await expect(message(page)).toHaveText('Talking needs you to be signed in. Sign in under Settings.');
+  expect(await microphone(page)).toEqual([0, 0]);
+});
+
+test('Talk: only a signed-in device can have a recording turned into words', async ({ page, app, claude }) => {
+  claude.words = { text: 'corn' };
+  const token = await page.evaluate(() => JSON.parse(localStorage.getItem('checklist-sync')).token);
+  const recording = { audio: 'c2FpZA==' };
+  expect((await app.hear(null, recording)).status).toBe(401);
+  expect((await app.hear('made-up', recording)).status).toBe(401);
+  expect((await app.hear(token, recording, 'https://example.com')).status).toBe(403);
+  expect(claude.recordings).toHaveLength(0);
+  const good = await app.hear(token, recording);
+  expect([good.status, await good.json()]).toEqual([200, { text: 'corn' }]);
+  expect((await app.hear(token, {})).status).toBe(400);
+  // Longer than the lists may be, which a minute of speech can be, and then too long.
+  expect((await app.hear(token, { audio: 'a'.repeat(2_000_000) })).status).toBe(200);
+  expect((await app.hear(token, { audio: 'a'.repeat(3_000_000) })).status).toBe(413);
 });

@@ -5,11 +5,16 @@ import * as sync from './sync.js';
 const $ = (id) => document.getElementById(id);
 
 let editing = false;
-// What Claude found in the talk box, waiting for Add: { target, name, items },
-// where target is a list's id, NEW, or '' while no list is chosen.
+// What Claude found, waiting for Add: { said, target, name, items }, where target
+// is a list's id, NEW, or '' while no list is chosen.
 let pending = null;
-// The request to Claude while it is under way.
+// While something said or typed is being worked on; aborting it gives it up.
 let asking = null;
+// What the Talk button is doing: '' when it is only waiting to be tapped, then
+// 'waiting' for the microphone, 'listening' and 'working'.
+let talking = '';
+// Ends the recording, while listening.
+let stopRecording = null;
 
 const NEW = 'new';
 // What is in the talk box is kept on the phone, so that a problem, a visit to
@@ -21,7 +26,6 @@ localStorage.removeItem('checklist-claude-key');
 // The address after "#" says which screen is showing.
 function screen() {
   if (location.hash === '#/settings') return { name: 'settings' };
-  if (location.hash === '#/mic') return { name: 'mic' };
   const id = location.hash.match(/^#\/list\/(.+)$/)?.[1];
   const list = store.lists().find((l) => l.id === id);
   return list ? { name: 'list', list } : { name: 'lists' };
@@ -117,6 +121,7 @@ function checkPreview() {
 function renderPreview() {
   $('preview').hidden = !pending;
   if (!pending) return;
+  $('preview-said').textContent = `“${pending.said}”`;
   $('preview-list').replaceChildren(
     ...(pending.target ? [] : [new Option('Choose a list…', '')]),
     ...store.lists().map((list) => new Option(list.name, list.id)),
@@ -129,15 +134,16 @@ function renderPreview() {
   checkPreview();
 }
 
+const TALK_LABEL = { '': 'Talk', waiting: 'Waiting for the microphone…', listening: 'Listening… tap when done', working: 'Working…' };
+
 function render() {
   const { name, list } = screen();
   const entries = name === 'lists' ? store.lists() : name === 'list' ? list.items : [];
   if (!entries.length) editing = false;
 
-  const titles = { lists: 'Lists', settings: 'Settings', mic: 'Microphone test' };
-  // Screens with no list on them, and so nothing to add to.
-  const noList = name === 'settings' || name === 'mic';
-  $('title').textContent = name === 'list' ? list.name : titles[name];
+  // Settings has no list on it, and so nothing to add to.
+  const noList = name === 'settings';
+  $('title').textContent = name === 'list' ? list.name : name === 'settings' ? 'Settings' : 'Lists';
   $('progress').textContent = name === 'list' && list.items.length ? count(list) : '';
   $('back').hidden = name === 'lists';
   $('settings-link').hidden = name !== 'lists';
@@ -158,14 +164,19 @@ function render() {
   $('talk').hidden = noList || editing || !!pending;
   $('talk-input').readOnly = !!asking;
   $('talk-send').disabled = !!asking;
-  $('talk-send').textContent = asking ? 'Working…' : 'Show items';
+  $('talk-send').textContent = asking && !talking ? 'Working…' : 'Find my items';
+  $('talk-bar').hidden = noList || editing || !!pending;
+  // Talking goes through the sync service, so with none there is no button.
+  $('talk-button').hidden = !sync.offered;
+  $('talk-button').disabled = !!asking && talking !== 'listening';
+  $('talk-button').className = talking;
+  $('talk-label').textContent = TALK_LABEL[talking];
   $('add-input').placeholder = name === 'list' ? 'New item' : 'New list';
   $('add-input').ariaLabel = $('add-input').placeholder;
   renderPreview();
   $('reset').hidden = name !== 'list' || editing || !!pending || !list.items.length;
   $('reset').disabled = name === 'list' && !list.items.some((i) => i.done);
   $('settings').hidden = name !== 'settings';
-  $('mic').hidden = name !== 'mic';
   renderSync();
 }
 
@@ -286,11 +297,13 @@ function fit() {
     style.removeProperty('--height');
     style.removeProperty('--top');
   }
+  // With the keyboard up, the Talk button would take the room the list needs.
+  document.body.classList.toggle('typing', style.getPropertyValue('--height') !== '');
 }
 
 // Whether the talking box was the last text box used; CSS then drops the New
 // item box where room is short. It stays so until another box is used: bringing
-// it back as the talking box loses focus would cover Show items mid-tap.
+// it back as the talking box loses focus would cover Find my items mid-tap.
 addEventListener('focusin', () => {
   if (typing()) document.body.classList.toggle('talking', document.activeElement === $('talk-input'));
 });
@@ -303,9 +316,9 @@ view.addEventListener('resize', () => {
 });
 $('add-input').addEventListener('focus', showNewest);
 
-// Shows why talking did not work. What was said stays in the box.
-function say(problem) {
-  $('talk-message').textContent = problem && `${problem} What you said is still here.`;
+// Says why talking did not work, or what to expect of it.
+function say(message) {
+  $('talk-message').textContent = message;
 }
 
 $('talk-input').value = localStorage.getItem(SAID) ?? '';
@@ -313,29 +326,80 @@ $('talk-input').addEventListener('input', () => {
   localStorage.setItem(SAID, $('talk-input').value);
 });
 
-$('talk').addEventListener('submit', async (event) => {
+// Why talking cannot be done now, if it cannot.
+function cannotTalk() {
+  if (!sync.offered) return 'Talking needs your sync service, which isn’t set up yet.';
+  if (!sync.signedIn()) return 'Talking needs you to be signed in. Sign in under Settings.';
+  if (!navigator.onLine) return 'There’s no internet, and talking needs it.';
+  return '';
+}
+
+// Asks Claude which list and items are meant, and puts them up to be checked.
+async function find(said, request) {
+  const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request);
+  const open = screen().list;
+  const named = list && store.lists().find((l) => store.same(l.name, list));
+  pending = { said, target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
+}
+
+// Runs one go at working out what was said or typed. Leaving the screen gives it
+// up, and then nothing of it is shown.
+async function attempt(job) {
+  const request = new AbortController();
+  asking = request;
+  say('');
+  render();
+  try {
+    await job(request);
+  } catch (error) {
+    if (asking === request) say(error.message);
+  }
+  if (asking !== request) return;
+  asking = null;
+  talking = '';
+  render();
+}
+
+// What was typed is in the box, so it can be tried again.
+const kept = (error) => new Error(`${error.message} What you said is still here.`);
+
+$('talk').addEventListener('submit', (event) => {
   event.preventDefault();
   const said = $('talk-input').value.trim();
   if (!said || asking) return;
-  say('');
-  if (!sync.offered) return say('Talking needs your sync service, which isn’t set up yet.');
-  if (!sync.signedIn()) return say('Talking needs you to be signed in. Sign in under Settings.');
-  if (!navigator.onLine) return say('There’s no internet, and talking needs it.');
-  const request = new AbortController();
-  asking = request;
-  render();
-  try {
-    const { list, items } = await sync.talk(said, store.lists().map((l) => l.name), request);
-    const open = screen().list;
-    const named = list && store.lists().find((l) => store.same(l.name, list));
-    pending = { target: named?.id ?? (list ? NEW : (open?.id ?? (store.lists().length ? '' : NEW))), name: list ?? '', items };
-  } catch (error) {
-    if (asking !== request) return; // given up: another screen is showing
-    say(error.message);
-  }
-  asking = null;
-  render();
-  if (pending) $('preview').scrollIntoView({ block: 'nearest' });
+  const problem = cannotTalk();
+  if (problem) return say(kept(new Error(problem)).message);
+  attempt((request) => find(said, request).catch((error) => Promise.reject(kept(error))));
+});
+
+$('talk-button').addEventListener('click', () => {
+  if (stopRecording) return stopRecording();
+  if (asking) return;
+  const problem = cannotTalk();
+  if (problem) return say(problem);
+  talking = 'waiting';
+  attempt(async (request) => {
+    const recording = await mic.record().catch((error) => {
+      // The error's name is what tells one failure from another.
+      throw new Error(`The microphone did not start (${error.name}).`);
+    });
+    if (asking !== request) return recording.stop();
+    stopRecording = recording.stop;
+    talking = 'listening';
+    say('Your words show when you finish.');
+    render();
+    const audio = await recording.said;
+    if (asking !== request) return;
+    stopRecording = null;
+    talking = 'working';
+    say('');
+    render();
+    const said = await sync.hear(audio, request);
+    if (asking !== request) return;
+    $('talk-input').value = said;
+    localStorage.setItem(SAID, said);
+    await find(said, request).catch((error) => Promise.reject(kept(error)));
+  });
 });
 
 $('preview-list').addEventListener('change', () => {
@@ -358,8 +422,14 @@ $('preview-add').addEventListener('click', () => {
   pending = null;
   $('talk-input').value = '';
   localStorage.removeItem(SAID);
-  if (screen().list?.id === id) render();
-  else location.hash = `#/list/${id}`;
+  // Down to where the new items are.
+  if (screen().list?.id === id) {
+    render();
+    showNewest();
+  } else {
+    addEventListener('hashchange', showNewest, { once: true });
+    location.hash = `#/list/${id}`;
+  }
 });
 
 $('preview-cancel').addEventListener('click', () => {
@@ -420,10 +490,12 @@ $('restore').addEventListener('change', async () => {
 
 addEventListener('hashchange', () => {
   editing = false;
-  mic.leave();
   pending = null;
   asking?.abort();
   asking = null;
+  stopRecording?.(); // which turns the microphone off
+  stopRecording = null;
+  talking = '';
   say('');
   $('add-input').value = '';
   $('sync-password').value = '';

@@ -1,7 +1,8 @@
 // The sync service. It holds one copy of the lists, and combines it with what
 // each signed-in device sends. A device signs in with a passkey; making the
 // first passkey takes the setup password. It also asks Claude for a signed-in
-// device, so that the Claude key never leaves the service.
+// device, so that the Claude key never leaves the service, and turns a recording
+// of one into words.
 import { DurableObject } from 'cloudflare:workers';
 import {
   generateAuthenticationOptions,
@@ -12,9 +13,11 @@ import {
 import { merge, valid } from '../app/merge.js';
 import * as challenges from './challenges.js';
 import { understand } from './claude.js';
+import { hear } from './hear.js';
 import { Refused } from './refused.js';
 
 const MAX_BODY = 1_000_000; // far more than lists typed by hand
+const MAX_RECORDING = 3_000_000; // a minute of speech, with plenty of room
 // A random password this long, such as 1Password makes, cannot be guessed. So
 // wrong tries are not limited: a limit would let any stranger block the person
 // who has the password.
@@ -48,7 +51,11 @@ export class Vault extends DurableObject {
     const route = `${request.method} ${new URL(request.url).pathname}`;
     try {
       const text = await request.text();
-      if (text.length > MAX_BODY) throw new Refused(413, 'The lists are too big to sync.');
+      const [most, tooBig] =
+        route === 'POST /hear'
+          ? [MAX_RECORDING, 'That was too long. Say less at once.']
+          : [MAX_BODY, 'The lists are too big to sync.'];
+      if (text.length > most) throw new Refused(413, tooBig);
       return Response.json(await this.answer(route, text ? JSON.parse(text) : {}, request));
     } catch (error) {
       if (error instanceof Refused) return Response.json({ error: error.message }, { status: error.status });
@@ -133,6 +140,10 @@ export class Vault extends DurableObject {
         if (JSON.stringify(next) !== JSON.stringify(mine)) await storage.put('lists', next);
         return next;
       }
+
+      case 'POST /hear':
+        await this.session(request);
+        return hear(this.env.AI, body);
 
       case 'POST /talk':
         await this.session(request);

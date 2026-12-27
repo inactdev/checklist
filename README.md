@@ -8,18 +8,23 @@ unticked again.
 
 ## Add by talking
 
-Tap the big box at the top, tap the microphone on your keyboard and say it the
-way you would: "At Costco I need corn, chicken and, um, nuts." Then tap **Show
-items**. The app shows **New list: Costco** (or your Costco list, if you have
-one) with Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
+Tap the big **Talk** button, say it the way you would ("At Costco I need corn,
+chicken and, um, nuts") and tap the button again. By itself, the app then shows
+what it heard and **New list: Costco** (or your Costco list, if you have one) with
+Corn, Chicken and Nuts. Change anything that is wrong and tap **Add**.
+
+You can also type a sentence like that into the box at the top and tap **Find my
+items**.
 
 - An item already on the list is not added twice. If it was ticked, it is unticked.
 - If you name no list, it uses the one you have open, or asks which.
+- A recording stops by itself after a minute.
 - Typing in **New item** or **New list** still works as before, with no internet.
 
 Talking goes through your sync service (below), so it needs that set up and the
-device signed in. The service asks Claude, made by Anthropic, with your own key,
-which you add once:
+device signed in. The service turns your voice into words with Whisper on
+Cloudflare's Workers AI, then asks Claude, made by Anthropic, what they mean,
+with your own key, which you add once:
 
 1. In [the Claude Console](https://platform.claude.com/), sign in and make sure
    there is a balance on the [Billing page](https://platform.claude.com/spending/billing).
@@ -30,8 +35,11 @@ which you add once:
    a secret named `CLAUDE_API_KEY` and paste the key.
 5. Publish again: **Actions > Test and publish > Run workflow**.
 
-What you say and the names of your lists are sent to Anthropic; what is on the
-lists is not. The key stays in GitHub and in the sync service: it never reaches a
+Your recording goes to your sync service and on to Cloudflare's speech model, and
+the app does not keep it. The words and the names of your lists are sent to
+Anthropic; what is on the lists is not. Cloudflare's free daily allowance covers
+about 200 minutes of talking. On its free plan, talking past that stops until the
+next day (midnight UTC) and costs nothing. The key stays in GitHub and in the sync service: it never reaches a
 device or the published page. To stop using a key, delete it in the Claude
 Console. Removing the GitHub secret alone leaves the service's copy in place.
 
@@ -75,11 +83,6 @@ app syncs nothing and Settings does not offer to sign in.
 The sync service holds your lists, and Cloudflare hosts it. The sign-in is kept
 in the browser's storage, which other pages under the same github.io address
 could read, so publish only pages you trust there.
-
-## Microphone test
-
-**Settings > Microphone test** records your voice and plays it back, to find out
-whether this works time after time on your phone. Nothing is sent or saved.
 
 ## Put it on your iPhone
 

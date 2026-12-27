@@ -27,28 +27,11 @@
   </header>
 
   <main>
-    <section id="mic" hidden>
-      <p>Records your voice and plays it back, to check that this works on your phone. Nothing is sent or saved.</p>
-      <button id="mic-button" type="button">Record</button>
-      <p id="mic-message" role="status"></p>
-      <audio id="mic-player" controls hidden></audio>
-    </section>
-
     <form id="talk">
-      <textarea id="talk-input" rows="3" maxlength="2000" aria-label="Say what to add"
-        placeholder="Tap the keyboard’s microphone and say what to add"></textarea>
-      <button id="talk-send">Show items</button>
-      <p id="talk-message" role="status"></p>
+      <textarea id="talk-input" rows="3" maxlength="2000" aria-label="Type what to add"
+        placeholder="Or type a sentence: “At Costco I need corn and nuts”"></textarea>
+      <button id="talk-send">Find my items</button>
     </form>
-
-    <section id="preview" aria-labelledby="preview-title" hidden>
-      <h2 id="preview-title">Add these?</h2>
-      <select id="preview-list" aria-label="List to add to"></select>
-      <input id="preview-name" maxlength="200" autocomplete="off" aria-label="Name of the new list" placeholder="Name of the new list">
-      <ul id="preview-items"></ul>
-      <button id="preview-add" type="button">Add</button>
-      <button id="preview-cancel" type="button">Cancel</button>
-    </section>
 
     <ul id="rows"></ul>
     <p id="empty"></p>
@@ -95,13 +78,36 @@
         <input id="restore" type="file" accept=".json,application/json">
       </label>
       <p id="message" role="status"></p>
-      <a class="button" href="#/mic">Microphone test</a>
 
       <h2>Adding by talking</h2>
       <p>Your sync service sends what you say, and the names of your lists, to Claude, made by Anthropic. It needs the
         internet and a signed-in device, and each use costs a little from your Claude balance.</p>
     </section>
   </main>
+
+  <!-- Under the list rather than in it, so that the list stays in view. -->
+  <section id="preview" aria-labelledby="preview-title" hidden>
+    <h2 id="preview-title">Add these?</h2>
+    <p id="preview-said"></p>
+    <select id="preview-list" aria-label="List to add to"></select>
+    <input id="preview-name" maxlength="200" autocomplete="off" aria-label="Name of the new list" placeholder="Name of the new list">
+    <ul id="preview-items"></ul>
+    <div id="preview-actions">
+      <button id="preview-cancel" type="button">Cancel</button>
+      <button id="preview-add" type="button">Add</button>
+    </div>
+  </section>
+
+  <div id="talk-bar">
+    <p id="talk-message" role="status"></p>
+    <button id="talk-button" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+      </svg>
+      <span id="talk-label">Talk</span>
+    </button>
+  </div>
 
   <!-- Outside main, so that it stays at the bottom while the list scrolls. -->
   <form id="add">
