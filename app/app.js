@@ -325,14 +325,19 @@ view.addEventListener('resize', () => {
 });
 $('add-input').addEventListener('focus', showNewest);
 
-// When Talk last had something to say.
+// Since when what Talk last said has been there to read. Infinity until the app
+// is on screen to show it.
 let saidAt = 0;
 
 // Says why talking did not work, or what to expect of it.
 function say(message) {
   $('talk-message').textContent = message;
-  saidAt = Date.now();
+  saidAt = document.visibilityState === 'hidden' ? Infinity : Date.now();
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && saidAt === Infinity) saidAt = Date.now();
+});
 
 // Why talking cannot be done now, if it cannot.
 function cannotTalk() {
@@ -547,13 +552,22 @@ const inUse = () =>
   (!!$('talk-message').textContent && Date.now() - saidAt < 10_000) ||
   // Text not yet added.
   $('add-input').value !== halfTyped() ||
-  // Signing in, a backup file being saved or picked.
+  // Signing in, which goes on behind other screens.
+  signingIn ||
+  // The password box, and saving or restoring a backup.
   screen().name === 'settings';
+
+// How far down the screen was, kept over the loading. The list scrolls inside
+// <main>, so the browser does not put it back by itself.
+const SCROLLED = 'checklist-scrolled';
+document.querySelector('main').scrollTop = sessionStorage.getItem(SCROLLED) ?? 0;
+sessionStorage.removeItem(SCROLLED);
 
 // A new version has taken over: show it as soon as nothing is in the way.
 function showNewVersion() {
-  if (inUse()) setTimeout(showNewVersion, 1000);
-  else location.reload();
+  if (inUse()) return setTimeout(showNewVersion, 1000);
+  sessionStorage.setItem(SCROLLED, document.querySelector('main').scrollTop);
+  location.reload();
 }
 
 // Keeps a copy of the app on the phone so it opens with no internet.

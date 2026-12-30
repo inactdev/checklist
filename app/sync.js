@@ -69,7 +69,7 @@ let timer;
 // signed-in device starts with something to send.
 let made = 0;
 let sent = -1;
-export const unsent = () => !!saved().token && sent < made;
+export const unsent = () => offered && !!saved().token && sent < made;
 
 export async function sync() {
   clearTimeout(timer);
