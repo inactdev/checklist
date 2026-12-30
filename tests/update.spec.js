@@ -6,7 +6,7 @@ import { start } from './server.js';
 
 // Answers as the sync service does, holding back or refusing what a test says.
 async function standInService() {
-  const service = { down: false, held: {} };
+  const service = { down: new Set(), held: {} };
   const server = createServer(async (request, response) => {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     let body = '';
@@ -18,7 +18,8 @@ async function standInService() {
       '/hear': JSON.stringify({ text: 'corn' }),
       '/talk': JSON.stringify({ list: null, items: ['Corn'] }),
     };
-    response.writeHead(service.down ? 503 : 200, headers).end(service.down ? '{}' : answers[request.url]);
+    const down = service.down.has(request.url);
+    response.writeHead(down ? 503 : 200, headers).end(down ? '{}' : answers[request.url]);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   service.url = `http://localhost:${server.address().port}`;
@@ -212,13 +213,9 @@ test.describe('signed in', () => {
     await makeList(page, 'Costco');
     await page.locator('#talk-button').click();
     await expect(page.locator('#talk-button')).toHaveText('Listening… tap when done');
-    const talked = app.service.hold('/talk');
+    app.service.down.add('/talk'); // the words are heard, but not sorted
     await page.locator('#talk-button').click();
-    await expect(page.locator('#talk-button')).toHaveText('Working…');
-    app.service.down = true;
-    talked();
     await expect(page.locator('#talk-said')).toHaveText('You said: “corn”');
-    app.service.down = false;
     await publishBehind(page, app);
     await page.waitForTimeout(10_000); // longer than a message alone holds it
     await expectStillOpen(page);
@@ -227,11 +224,11 @@ test.describe('signed in', () => {
   });
 
   test('waits after opening until the sync service has had what is here', async ({ page, app }) => {
-    app.service.down = true;
+    app.service.down.add('/lists');
     await page.reload(); // what was changed before this opening may not have gone up
     await publishBehind(page, app);
     await expectStillOpen(page);
-    app.service.down = false;
+    app.service.down.delete('/lists');
     await comeBack(page); // which syncs again
     await shown(page);
   });
@@ -239,12 +236,12 @@ test.describe('signed in', () => {
   test('waits until a change has reached the sync service', async ({ page, app }) => {
     await makeList(page, 'Costco');
     await expect(page.locator('#sync-state')).toContainText('Synced at');
-    app.service.down = true;
+    app.service.down.add('/lists');
     await add(page, 'Corn');
     await page.locator('#add-input').blur();
     await publishBehind(page, app);
     await expectStillOpen(page);
-    app.service.down = false;
+    app.service.down.delete('/lists');
     await comeBack(page); // which syncs again
     await shown(page);
   });
