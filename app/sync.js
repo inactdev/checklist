@@ -64,6 +64,13 @@ let running = false;
 let again = false;
 let timer;
 
+// Changes made on this device since it was opened, and how many of them the
+// service has had. What it has had from earlier openings is not known, so a
+// signed-in device starts with something to send.
+let made = 0;
+let sent = -1;
+export const unsent = () => !!saved().token && sent < made;
+
 export async function sync() {
   clearTimeout(timer);
   const { token, joined, until } = saved();
@@ -84,8 +91,10 @@ export async function sync() {
       localStorage.setItem(KEY, JSON.stringify({ token, joined: true }));
       app.lists();
     }
+    const upTo = made;
     const theirs = await call('/lists', store.everything());
     if (stale()) return;
+    sent = upTo;
     // A copy that arrives while something is being edited waits for the next round.
     if (!app.busy() && store.combine(theirs)) app.lists();
     say(`Synced at ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
@@ -227,7 +236,10 @@ export async function signOut() {
 export function start(callbacks) {
   app = callbacks;
   if (!offered) return;
-  store.watch(soon);
+  store.watch(() => {
+    made++;
+    soon();
+  });
   addEventListener('online', sync);
   // Sync on coming back to the app, and send what is waiting on leaving it.
   document.addEventListener('visibilitychange', () => sync());

@@ -325,9 +325,13 @@ view.addEventListener('resize', () => {
 });
 $('add-input').addEventListener('focus', showNewest);
 
+// When Talk last had something to say.
+let saidAt = 0;
+
 // Says why talking did not work, or what to expect of it.
 function say(message) {
   $('talk-message').textContent = message;
+  saidAt = Date.now();
 }
 
 // Why talking cannot be done now, if it cannot.
@@ -536,7 +540,35 @@ sync.start({
   status: renderSync,
 });
 
+// Loading the page again would lose or cut off any of these.
+const inUse = () =>
+  !!asking || !!pending || !!unsorted || editing || typing() || sync.unsent() ||
+  // Long enough to read what Talk has just said.
+  (!!$('talk-message').textContent && Date.now() - saidAt < 10_000) ||
+  // Text not yet added.
+  $('add-input').value !== halfTyped() ||
+  // Signing in, a backup file being saved or picked.
+  screen().name === 'settings';
+
+// A new version has taken over: show it as soon as nothing is in the way.
+function showNewVersion() {
+  if (inUse()) setTimeout(showNewVersion, 1000);
+  else location.reload();
+}
+
 // Keeps a copy of the app on the phone so it opens with no internet.
-navigator.serviceWorker?.register('sw.js');
+const worker = navigator.serviceWorker;
+// The first copy ever saved takes over too, with nothing new to show.
+let hadCopy = !!worker?.controller;
+worker?.addEventListener('controllerchange', () => {
+  if (hadCopy) showNewVersion();
+  hadCopy = true;
+});
+worker?.register('sw.js').then((registration) => {
+  // Coming back to an app that was left open does not load it again, so ask here.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') registration.update().catch(() => {}); // no internet
+  });
+});
 // Asks the phone not to clear the lists when it is short of space.
 navigator.storage?.persist?.();
