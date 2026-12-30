@@ -1,7 +1,7 @@
 // Saves the app's files on the phone and serves them from there, so it opens
 // fast and works with no internet. Publishing replaces 'dev' with the commit id.
 // A new id means the phone downloads all the files again, in the background,
-// and shows them the next time the app is opened.
+// and the open app loads itself again to show them (see app.js).
 const VERSION = 'dev';
 const CACHE = `checklist-${VERSION}`;
 const FILES = [

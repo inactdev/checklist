@@ -104,8 +104,11 @@ could read, so publish only pages you trust there.
   syncing need it.
 - Deleting the icon can delete your lists. Save a backup first: **Settings >
   Save a backup file**, then **Save to Files**.
-- After an update, close the app fully and open it again. It can take a second
-  opening for the change to appear.
+- After an update, open the app and give it a few seconds: it loads itself again
+  and shows the new version, where you were. It waits while you are talking,
+  checking what Talk found, typing, editing, signing in or in Settings, for a few
+  seconds after Talk says something, and while a signed-in device has changes to
+  send.
 
 ## For developers
 
