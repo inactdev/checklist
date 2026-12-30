@@ -444,14 +444,20 @@ test('keeps the title, the newest items and the New item box above the keyboard'
   expect(await bottom(input)).toBeGreaterThan(full - 60);
 });
 
-test('the talking box has room for all of its hint', async ({ page, app }) => {
+test('a sentence left half typed in the version before goes in the New item box', async ({ page, app }) => {
   await makeList(page, 'Packing', []);
-  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
-  const height = async () => (await talkBox.boundingBox()).height;
-  const empty = await height();
-  // The hint typed in as words shows how much room it takes.
-  await talkBox.fill(await talkBox.getAttribute('placeholder'));
-  expect(empty).toBeGreaterThanOrEqual(await height());
+  await page.evaluate(() => localStorage.setItem('checklist-said', 'soap for the trip'));
+  await page.reload();
+  const input = page.locator('#add-input');
+  await expect(input).toHaveValue('soap for the trip');
+  // It is still there after a look at another screen, with what was done to it.
+  await input.fill('soap for the big trip');
+  await toLists(page);
+  await expect(input).toHaveValue('soap for the big trip');
+  await input.press('Enter');
+  await expect(page.getByRole('heading', { name: 'soap for the big trip' })).toBeVisible();
+  await page.reload();
+  await expect(input).toHaveValue('');
 });
 
 const bottomOf = async (locator) => {
@@ -467,7 +473,7 @@ async function twoNewestShow(page) {
   }
 }
 
-test('sideways with the keyboard up, the list and the talking box still have room', async ({ page, app }) => {
+test('sideways with the keyboard up, the list still has room', async ({ page, app }) => {
   await page.setViewportSize({ width: 852, height: 393 });
   await longList(page);
   const title = page.getByRole('heading', { name: 'Costco' });
@@ -475,27 +481,6 @@ test('sideways with the keyboard up, the list and the talking box still have roo
   // The app is narrower than the screen here; the sides have its color too.
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)).toBe('rgb(242, 242, 247)');
 
-  await page.locator('#add-input').focus();
-  await seen(page, 190);
-  await twoNewestShow(page);
-
-  const talkBox = page.getByRole('textbox', { name: 'Say what to add' });
-  await talkBox.fill('At Costco I need corn, breakfast sausages, sauerkraut, chicken and nuts. '.repeat(4));
-  await talkBox.focus();
-  await seen(page, 190);
-  // All of a long sentence, five lines here, is above the keyboard.
-  expect((await talkBox.boundingBox()).height).toBeGreaterThan(100);
-  await expect(talkBox).toBeInViewport({ ratio: 0.98 });
-  expect(await bottomOf(talkBox)).toBeLessThanOrEqual(190);
-
-  // With no sync service set up, a tap that lands on Show items says so.
-  await page.getByRole('button', { name: 'Show items' }).click();
-  await expect(page.getByRole('status')).toContainText('needs your sync service');
-
-  await talkBox.blur();
-  await seen(page, null);
-  await expect(title).toBeVisible();
-  // The New item box is back, and stays when it is the one in use.
   await page.locator('#add-input').focus();
   await seen(page, 190);
   await twoNewestShow(page);
@@ -508,13 +493,11 @@ test('a very long list name does not push the list off the screen', async ({ pag
   await twoNewestShow(page);
 });
 
-test('tapping New item with the keyboard already up jumps to the newest item', async ({ page, app }) => {
+test('tapping New item jumps to the newest item, even if nothing is resized', async ({ page, app }) => {
   await longList(page);
-  await page.getByRole('textbox', { name: 'Say what to add' }).focus();
-  await seen(page, 420);
   const last = page.locator('#rows li').last();
   await expect(last).not.toBeInViewport();
-  await page.locator('#add-input').focus(); // the keyboard stays, so nothing is resized
+  await page.locator('#add-input').focus(); // as with a keyboard that is not on the screen
   await twoNewestShow(page);
 });
 

@@ -81,7 +81,7 @@ export async function understand(secret, { said, lists }) {
     throw new Refused(503, 'The CLAUDE_API_KEY secret in GitHub isn’t a whole Claude key. Copy it again, then publish.');
   }
   const isText = (value) => typeof value === 'string';
-  // 2000 is as much as the talking box takes.
+  // 2000 is well over a minute of speech, the longest a recording can be.
   if (!isText(said) || !said.trim() || said.length > 2000 || !Array.isArray(lists) || !lists.every(isText)) {
     throw new Refused(400, 'That can’t be sent to Claude.');
   }

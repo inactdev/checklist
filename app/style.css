@@ -57,6 +57,8 @@ body {
 
 header,
 main,
+#preview,
+#talk-bar,
 #add {
   padding-right: max(1rem, env(safe-area-inset-right));
   padding-left: max(1rem, env(safe-area-inset-left));
@@ -70,16 +72,16 @@ main {
   padding-bottom: 1rem;
 }
 
-/* With no New item box under it, the end has to clear the bottom of the phone. */
-main:has(+ #add[hidden]) {
+/* With nothing under it, the end has to clear the bottom of the phone. */
+main:has(+ #preview[hidden] ~ #add[hidden]) {
   padding-bottom: calc(2rem + env(safe-area-inset-bottom));
 }
 
 /* With the phone sideways and the keyboard up, there is only room for what is
-   in use: the title goes, and so does the New item box while talking. */
+   in use: the title and the talking go. */
 @container (max-height: 18rem) {
   header,
-  .talking #add {
+  #talk-bar {
     display: none;
   }
 }
@@ -247,11 +249,6 @@ button:disabled {
   color: #fff;
 }
 
-#talk {
-  margin: 1rem 0;
-}
-
-textarea,
 select {
   width: 100%;
   padding: 0.6rem 0.75rem;
@@ -262,26 +259,102 @@ select {
   font: inherit;
 }
 
-/* Grows to fit a long sentence, where the phone can do that. */
-textarea {
-  field-sizing: content;
-  resize: none;
-  /* Room for the hint's two lines: an empty box that fits what is typed does
-     not make room for the hint by itself. */
-  min-height: calc(2lh + 1.2rem + 2px);
-}
-
-#talk button {
-  width: 100%;
-  margin-top: 0.5rem;
+#talk-bar {
+  padding-top: 0.5rem;
 }
 
 #talk-message {
-  margin: 0.5rem 0 0;
+  margin: 0 0 0.5rem;
+  color: var(--dim);
+  text-align: center;
 }
 
 #talk-message:empty {
   display: none;
+}
+
+#talk-retry {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+#talk-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  background: var(--fill);
+  color: #fff;
+  font-weight: 600;
+}
+
+#talk-button svg {
+  width: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#talk-button.listening {
+  background: #d70015;
+}
+
+#talk-button.listening svg {
+  display: none;
+}
+
+/* What was found takes at most this much, leaving the list in view above it. The
+   items scroll, so that Add is always on screen. */
+#preview {
+  display: flex;
+  flex-direction: column;
+  max-height: 65%;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+#preview > * {
+  flex: none;
+}
+
+#talk-said {
+  text-align: center;
+}
+
+#preview-said,
+#talk-said {
+  margin: 0 0 0.5rem;
+  color: var(--dim);
+  /* Two lines of a long sentence are enough to see whether it was heard right. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* With the keyboard up, what was heard makes room, so that Add stays in view. */
+@container (max-height: 32rem) {
+  #preview-said {
+    display: none;
+  }
+}
+
+#preview > #preview-items {
+  flex: 0 1 auto;
+  min-height: 3.5rem;
+  overflow-y: auto;
+  margin: 0.5rem 0;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.actions button {
+  flex: 1;
 }
 
 #preview h2,
@@ -315,14 +388,12 @@ textarea {
 
 #sync-signin,
 #sync-form button,
-#preview-add,
-#talk button {
+#preview-add {
   background: var(--fill);
   color: #fff;
 }
 
 #reset,
-#preview > button,
 #settings button,
 .button {
   display: flex;
@@ -342,14 +413,4 @@ textarea {
 
 a.button {
   text-decoration: none;
-}
-
-#mic button {
-  width: 100%;
-  background: var(--accent);
-  color: #fff;
-}
-
-#mic audio {
-  width: 100%;
 }

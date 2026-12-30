@@ -2,23 +2,22 @@
 // passkey is made by a stand-in for the phone's passkey app, which copies it to
 // the second device as 1Password would.
 import { test as base, expect } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
 import { createTestHarness } from 'wrangler';
 import { start } from './server.js';
+import { workers } from './service.js';
 
 // The stand-in service needs nothing from Cloudflare.
 process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
 
 const PASSWORD = 'a long setup password';
-const config = fileURLToPath(new URL('../service/wrangler.jsonc', import.meta.url));
 
 const test = base.extend({
   // The app, told where a fresh sync service is.
   world: async ({ browser }, use) => {
     const app = await start();
     const origin = new URL(app.url).origin;
-    const worker = (password) => ({ configPath: config, vars: { ORIGIN: origin }, secrets: { SETUP_PASSWORD: password } });
-    const service = createTestHarness({ workers: [worker(PASSWORD)] });
+    const published = (password) => ({ workers: workers({ ORIGIN: origin }, { SETUP_PASSWORD: password }) });
+    const service = createTestHarness(published(PASSWORD));
     const address = (await service.listen()).url.origin;
     app.release.edit = (name, body) => (name === 'config.js' ? `export const SERVICE = '${address}';` : body);
     const contexts = [];
@@ -33,7 +32,7 @@ const test = base.extend({
           headers: { origin: from, ...headers },
           body: body && JSON.stringify(body),
         }),
-      changePassword: (password) => service.update({ workers: [worker(password)] }),
+      changePassword: (password) => service.update(published(password)),
       // A device with its own storage, the app open on its first screen.
       async device() {
         const context = await browser.newContext({ serviceWorkers: 'block' });
@@ -264,6 +263,7 @@ test('a device loaded from an old backup deletes and undoes nothing when it firs
   await laptop.goto(`${world.url}#/settings`);
   laptop.once('dialog', (dialog) => dialog.accept());
   await laptop.getByLabel('Restore from a backup file').setInputFiles(backup);
+  await expect(laptop.locator('#message')).toHaveText('Restored 1 list.'); // moving on sooner cuts the restore off
   await open(laptop, world.url, 'Costco');
   await laptop.getByRole('button', { name: 'Edit' }).click();
   await laptop.getByRole('button', { name: 'Delete Chicken' }).click();
@@ -441,6 +441,7 @@ test('lists saved before times were kept undo nothing at the first sign-in', asy
     mimeType: 'application/json',
     buffer: Buffer.from(saved(['a', 'Groceries', '✓Corn', 'Soap'], ['b', 'Packing'])),
   });
+  await expect(laptop.locator('#message')).toHaveText('Restored 2 lists.'); // as above
   await signIn(laptop, world.url, phone);
 
   await comeBack(phone);
@@ -539,6 +540,7 @@ test('restoring a backup replaces the lists on every device, deleted ones too', 
     dialog.accept();
   });
   await phone.getByLabel('Restore from a backup file').setInputFiles(backup);
+  await expect(phone.locator('#message')).toHaveText('Restored 1 list.'); // as above
   await sent(phone, world);
   for (const page of [phone, laptop]) {
     await open(page, world.url, 'Costco');

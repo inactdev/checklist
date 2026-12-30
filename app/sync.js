@@ -170,26 +170,41 @@ async function signInWith(path, kind, options) {
   await sync();
 }
 
-// Sends what was said, and the names of the lists, to the service, which asks
-// Claude. Returns { list: a name or null, items: [text] }. Throws an Error whose
-// message is ready to show. `cancel` stops the request.
-export async function talk(said, lists, cancel) {
+// Asks the service for help with talking. Throws an Error whose message is ready
+// to show. `cancel` stops the request; `who` is named if it takes too long.
+async function help(who, path, body, cancel) {
   let slow = false;
   const timer = setTimeout(() => {
     slow = true;
     cancel.abort();
   }, TALK_WAIT);
   try {
-    const answer = await call('/talk', { said, lists }, saved().token, cancel.signal);
-    if (!answer.items) throw new Error('The sync service’s answer didn’t make sense. Try again.');
-    return answer;
+    return await call(path, body, saved().token, cancel.signal);
   } catch (error) {
-    if (slow) throw new Error('Claude took too long. Try again.');
+    if (slow) throw new Error(`${who} took too long. Try again.`);
     if (error.status === 401) sync(); // which notes that this device is signed out
     throw error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+const UNCLEAR = 'The sync service’s answer didn’t make sense. Try again.';
+
+// Sends a recording to the service, which returns the words in it.
+export async function hear(recording, cancel) {
+  const audio = new Uint8Array(await recording.arrayBuffer()).toBase64();
+  const { text } = await help('Your sync service', '/hear', { audio }, cancel);
+  if (!text) throw new Error(UNCLEAR);
+  return text;
+}
+
+// Sends what was said, and the names of the lists, to the service, which asks
+// Claude. Returns { list: a name or null, items: [text] }.
+export async function talk(said, lists, cancel) {
+  const answer = await help('Claude', '/talk', { said, lists }, cancel);
+  if (!answer.items) throw new Error(UNCLEAR);
+  return answer;
 }
 
 // Makes a passkey, which takes the setup password, and signs in.

@@ -1,5 +1,5 @@
-// The sync service: a free Cloudflare Worker that holds the lists, and asks
-// Claude when something is said.
+// The sync service: a free Cloudflare Worker that holds the lists, turns what is
+// said into words, and asks Claude what they mean.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "checklist-sync",
@@ -9,6 +9,8 @@
   "preview_urls": false,
   "send_metrics": false,
   "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  // Turns what is said on the Talk button into words.
+  "ai": { "binding": "AI" },
   "exports": { "Vault": { "type": "durable-object", "storage": "sqlite" } },
   // The only web page allowed to call the service, and so the one passkeys are for.
   "vars": { "ORIGIN": "https://inactdev.github.io" },
