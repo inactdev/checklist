@@ -325,19 +325,16 @@ view.addEventListener('resize', () => {
 });
 $('add-input').addEventListener('focus', showNewest);
 
-// Since when what Talk last said has been there to read. Infinity until the app
-// is on screen to show it.
+// When what Talk last said was new, or the app last came back to show it.
 let saidAt = 0;
 
 // Says why talking did not work, or what to expect of it.
 function say(message) {
   $('talk-message').textContent = message;
-  saidAt = document.visibilityState === 'hidden' ? Infinity : Date.now();
+  saidAt = Date.now();
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && saidAt === Infinity) saidAt = Date.now();
-});
+document.addEventListener('visibilitychange', () => (saidAt = Date.now()));
 
 // Why talking cannot be done now, if it cannot.
 function cannotTalk() {
@@ -548,8 +545,8 @@ sync.start({
 // Loading the page again would lose or cut off any of these.
 const inUse = () =>
   !!asking || !!pending || !!unsorted || editing || typing() || sync.unsent() ||
-  // Long enough to read what Talk has just said.
-  (!!$('talk-message').textContent && Date.now() - saidAt < 10_000) ||
+  // Long enough to read what Talk has said, which nobody can while the app is away.
+  (!!$('talk-message').textContent && (document.visibilityState === 'hidden' || Date.now() - saidAt < 10_000)) ||
   // Text not yet added.
   $('add-input').value !== halfTyped() ||
   // Signing in, which goes on behind other screens.

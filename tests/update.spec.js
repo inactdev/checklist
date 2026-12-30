@@ -277,6 +277,23 @@ test.describe('signed in', () => {
     await expect(page).toHaveTitle('Checklist two', { timeout: 15_000 });
   });
 
+  test('keeps what Talk had said when the app is left and brought back', async ({ page, app }) => {
+    test.slow();
+    await makeList(page, 'Costco');
+    app.service.down.add('/hear');
+    await page.locator('#talk-button').click();
+    await expect(page.locator('#talk-button')).toHaveText('Listening… tap when done');
+    await page.locator('#talk-button').click();
+    await expect(page.locator('#talk-message')).toContainText('answered 503');
+    await publishBehind(page, app);
+    await putAway(page, true);
+    await page.waitForTimeout(11_000); // longer than the message is held on screen
+    await putAway(page, false);
+    await expectStillOpen(page);
+    await expect(page.locator('#talk-message')).toContainText('answered 503');
+    await expect(page).toHaveTitle('Checklist two', { timeout: 15_000 });
+  });
+
   test('waits for a change made while the one before was going up', async ({ page, app }) => {
     await makeList(page, 'Costco');
     await expect(page.locator('#sync-state')).toContainText('Synced at');
